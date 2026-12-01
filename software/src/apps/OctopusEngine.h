@@ -25,31 +25,39 @@
  * LFO 1 is the fastest, LFO 8 the slowest. The spacing between neighbours is
  * irregular and not an integer ratio, so the pattern practically never repeats.
  *
+ * Rate is given in pitch units (1536 per octave, the same scale as o_C CV
+ * inputs: 1V = 1 octave). Optional drift adds a fixed per-LFO detune plus a
+ * slow random walk, like the component tolerances of an analog LFO bank.
+ *
  * No hardware dependencies: this header compiles on the host for unit tests.
  * It deliberately avoids libm (exp2, fmod, ...): on Teensy 4 any newly linked
- * library code lands in RAM1, which is nearly full. All constants are
- * precomputed; the host tests verify them against the defining formulas.
+ * library code lands in RAM1, which is nearly full. Rarely executed code is
+ * marked OCTOPUS_COLD (= FLASHMEM, not inlined) for the same reason.
  *
- * Process() and SetRate() are meant to be called from the same context (the ISR).
+ * All setters and Process() are meant to be called from the same context (the ISR).
  */
 
 #pragma once
 
 #include <stdint.h>
 
+#if defined(FLASHMEM)
+#define OCTOPUS_COLD FLASHMEM __attribute__((noinline))
+#else
+#define OCTOPUS_COLD __attribute__((noinline))
+#endif
+
 namespace octopus {
 
 static constexpr int kNumLfos = 8;
 
-// Rate is set in steps of 1/16 octave, +-4 octaves around the base frequencies.
-static constexpr int kRateStepsPerOctave = 16;
-static constexpr int kRateRangeOctaves = 4;
-static constexpr int kRateMin = -kRateRangeOctaves * kRateStepsPerOctave;
-static constexpr int kRateMax = kRateRangeOctaves * kRateStepsPerOctave;
+// Rate scale: 1536 pitch units per octave (o_C CV scale, 1V = 1 octave).
+static constexpr int kPitchPerOctave = 12 << 7;
+// Overall rate limits (encoder + CV): -10 .. +5 octaves around the base frequencies.
+static constexpr int32_t kPitchMin = -10 * kPitchPerOctave;
+static constexpr int32_t kPitchMax = 5 * kPitchPerOctave;
 
 // Spacing between neighbouring LFOs in octaves (sum = 9.87 octaves).
-// With the +-4 octave rate range this spans ~160 Hz (LFO 1, max rate)
-// down to a ~25 minute cycle (LFO 8, min rate).
 static constexpr float kGapOctaves[kNumLfos - 1] = {
   1.37f, 1.46f, 1.39f, 1.43f, 1.41f, 1.44f, 1.37f
 };
@@ -60,19 +68,26 @@ static constexpr float kBaseFreqHz[kNumLfos] = {
   1.991500980e-01f, 7.494250932e-02f, 2.762135864e-02f, 1.068646193e-02f
 };
 
-// 2^(k/16) for k = 0..15. Precomputed.
-static constexpr double kRateFraction[kRateStepsPerOctave] = {
-  1.0, 1.0442737824274138, 1.0905077326652577, 1.1387886347566916,
-  1.189207115002721, 1.241857812073484, 1.2968395546510096, 1.3542555469368927,
-  1.4142135623730951, 1.4768261459394993, 1.5422108254079407, 1.6104903319492543,
-  1.681792830507429, 1.7562521603732995, 1.8340080864093424, 1.9152065613971474
-};
-
 // Decorrelated start phases: frac((i+1) * golden ratio) * 2^32. Precomputed.
 static constexpr uint32_t kStartPhase[kNumLfos] = {
   0x9E3779B9u, 0x3C6EF372u, 0xDAA66D2Cu, 0x78DDE6E5u,
   0x1715609Fu, 0xB54CDA58u, 0x53845412u, 0xF1BBCDCBu
 };
+
+// --- Drift ---
+// Fixed per-LFO detune pattern in [-1, 1] ("component tolerance").
+static constexpr float kStaticDetune[kNumLfos] = {
+  0.62f, -0.41f, 0.87f, -0.93f, 0.15f, -0.28f, 0.74f, -0.56f
+};
+// At 100% drift: up to +-4% fixed detune plus up to +-3% random walk.
+// Worst case +-7% keeps the LFO order intact (neighbour ratio >= 2.58).
+static constexpr float kStaticDetuneMax = 0.04f;
+static constexpr float kWalkMax = 0.03f;
+// Random walk (Ornstein-Uhlenbeck style), updated every kDriftInterval samples
+// (~61 ms at 16.67 kHz): time constant ~20 s, typical excursion ~0.5.
+static constexpr int kDriftInterval = 1024;
+static constexpr float kWalkLeak = 0.00307f;
+static constexpr float kWalkStep = 0.0678f;
 
 class Engine {
 public:
@@ -80,27 +95,46 @@ public:
     sample_rate_ = sample_rate_hz;
     for (int i = 0; i < kNumLfos; ++i) {
       phase_[i] = static_cast<uint64_t>(kStartPhase[i]) << 32;
+      walk_[i] = 0.0f;
     }
-    applied_rate_ = kRateMax + 1; // force recalculation
-    SetRate(0);
+    pitch_ = 0;
+    drift_percent_ = 0;
+    drift_counter_ = 0;
+    frozen_ = false;
+    rng_ = 0x2545F491u;
+    Recalculate();
   }
 
-  // Rate in 1/16 octave steps, clamped to [kRateMin, kRateMax].
-  void SetRate(int rate) {
-    rate = ClampRate(rate);
-    if (rate == applied_rate_) return;
-    applied_rate_ = rate;
-
-    const double samples_to_phase = kPhaseScale / sample_rate_;
-    const double multiplier = RateMultiplier(rate);
-    for (int i = 0; i < kNumLfos; ++i) {
-      inc_[i] = static_cast<uint64_t>(kBaseFreqHz[i] * multiplier * samples_to_phase);
-    }
+  // Rate in pitch units (1536 per octave), clamped to [kPitchMin, kPitchMax].
+  void SetPitch(int32_t pitch) {
+    pitch = ClampPitch(pitch);
+    if (pitch != pitch_) { pitch_ = pitch; dirty_ = true; }
   }
+
+  // Drift amount 0..100 %.
+  void SetDrift(int percent) {
+    percent = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    if (percent != drift_percent_) { drift_percent_ = percent; dirty_ = true; }
+  }
+
+  // Frozen LFOs keep their phase (and thus their output value).
+  void SetFrozen(bool frozen) { frozen_ = frozen; }
+  bool frozen() const { return frozen_; }
 
   // Advance all LFOs by one sample.
   void Process() {
-    for (int i = 0; i < kNumLfos; ++i) phase_[i] += inc_[i];
+    if (drift_percent_ > 0 && ++drift_counter_ >= kDriftInterval) {
+      drift_counter_ = 0;
+      UpdateDrift();
+      dirty_ = true;
+    }
+    if (dirty_) {
+      dirty_ = false;
+      Recalculate();
+    }
+    if (!frozen_) {
+      for (int i = 0; i < kNumLfos; ++i) phase_[i] += inc_[i];
+    }
   }
 
   // Triangle output, full scale int32 (-2^31 .. 2^31-1).
@@ -109,10 +143,16 @@ public:
   }
 
   uint32_t Phase(int i) const { return static_cast<uint32_t>(phase_[i] >> 32); }
+  int32_t pitch() const { return pitch_; }
 
-  // Frequency of LFO i at the given rate (for display and tests).
-  static float Frequency(int i, int rate) {
-    return static_cast<float>(kBaseFreqHz[i] * RateMultiplier(ClampRate(rate)));
+  // Current frequency of LFO i including drift (for tests).
+  double ActualFrequency(int i) const {
+    return static_cast<double>(inc_[i]) / kPhaseScale * sample_rate_;
+  }
+
+  // Nominal frequency of LFO i at the given pitch, without drift (for display).
+  static float Frequency(int i, int32_t pitch) {
+    return static_cast<float>(kBaseFreqHz[i] * PitchMultiplier(ClampPitch(pitch)));
   }
 
   // Phase 0 -> minimum, 1/4 -> zero, 1/2 -> maximum, 3/4 -> zero.
@@ -122,29 +162,82 @@ public:
     return static_cast<int32_t>(u ^ 0x80000000u);
   }
 
-  static int ClampRate(int rate) {
-    return rate < kRateMin ? kRateMin : (rate > kRateMax ? kRateMax : rate);
+  static int32_t ClampPitch(int32_t pitch) {
+    return pitch < kPitchMin ? kPitchMin : (pitch > kPitchMax ? kPitchMax : pitch);
   }
 
-  // 2^(rate/16), exact for every step, without libm.
-  static double RateMultiplier(int rate) {
-    // floor division by 16, also for negative values
-    const int octave = (rate >= 0) ? (rate / kRateStepsPerOctave)
-                                   : -((-rate + kRateStepsPerOctave - 1) / kRateStepsPerOctave);
-    const int step = rate - octave * kRateStepsPerOctave; // 0..15
-    double m = kRateFraction[step];
-    for (int o = 0; o < octave; ++o) m *= 2.0;
-    for (int o = 0; o > octave; --o) m *= 0.5;
-    return m;
+  // 2^(pitch/1536) without libm. Relative error < 1e-9.
+  static double PitchMultiplier(int32_t pitch);
+
+  // Drift factor of LFO i (1.0 = no drift). For tests and display.
+  float DriftFactor(int i) const {
+    const float amount = drift_percent_ * 0.01f;
+    return 1.0f + amount * (kStaticDetuneMax * kStaticDetune[i] + kWalkMax * walk_[i]);
   }
+
+  float walk(int i) const { return walk_[i]; }
 
 private:
   static constexpr double kPhaseScale = 18446744073709551616.0; // 2^64
 
+  void Recalculate();
+  void UpdateDrift();
+
+  // Uniform random number in [-1, 1) (xorshift32).
+  float Uniform() {
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return static_cast<float>(static_cast<int32_t>(rng_)) * (1.0f / 2147483648.0f);
+  }
+
   float sample_rate_ = 16666.0f;
   uint64_t phase_[kNumLfos] = {};
   uint64_t inc_[kNumLfos] = {};
-  int applied_rate_ = 0;
+  float walk_[kNumLfos] = {};
+  int32_t pitch_ = 0;
+  int drift_percent_ = 0;
+  int drift_counter_ = 0;
+  bool frozen_ = false;
+  bool dirty_ = false;
+  uint32_t rng_ = 0x2545F491u;
 };
+
+// --- Rarely executed functions ---
+// Defined outside the class on purpose: FLASHMEM on in-class (implicitly
+// inline) member functions is dropped by the toolchain, so they would end up
+// in RAM1. Non-inline definitions in a header are fine here because this
+// header is included by exactly one translation unit (OC_apps.cpp, or the
+// host test).
+
+OCTOPUS_COLD double Engine::PitchMultiplier(int32_t pitch) {
+  // floor division by kPitchPerOctave, also for negative values
+  const int32_t octave = (pitch >= 0) ? (pitch / kPitchPerOctave)
+                                      : -((-pitch + kPitchPerOctave - 1) / kPitchPerOctave);
+  const double f = static_cast<double>(pitch - octave * kPitchPerOctave) / kPitchPerOctave; // [0, 1)
+  // 2^f = e^(f ln2), Taylor series to the 10th power (error < 5e-10 for f < 1)
+  const double x = f * 0.69314718055994531;
+  double m = 1.0 + x * (1.0 + x / 2 * (1.0 + x / 3 * (1.0 + x / 4 * (1.0 + x / 5 * (1.0 + x / 6 *
+             (1.0 + x / 7 * (1.0 + x / 8 * (1.0 + x / 9 * (1.0 + x / 10)))))))));
+  for (int32_t o = 0; o < octave; ++o) m *= 2.0;
+  for (int32_t o = 0; o > octave; --o) m *= 0.5;
+  return m;
+}
+
+OCTOPUS_COLD void Engine::Recalculate() {
+  const double samples_to_phase = kPhaseScale / sample_rate_;
+  const double multiplier = PitchMultiplier(pitch_);
+  for (int i = 0; i < kNumLfos; ++i) {
+    inc_[i] = static_cast<uint64_t>(kBaseFreqHz[i] * multiplier * DriftFactor(i) * samples_to_phase);
+  }
+}
+
+OCTOPUS_COLD void Engine::UpdateDrift() {
+  for (int i = 0; i < kNumLfos; ++i) {
+    float w = walk_[i];
+    w += -w * kWalkLeak + kWalkStep * Uniform();
+    walk_[i] = w < -1.0f ? -1.0f : (w > 1.0f ? 1.0f : w);
+  }
+}
 
 } // namespace octopus
