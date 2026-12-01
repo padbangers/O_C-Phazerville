@@ -470,7 +470,91 @@ static void test_sync_continuity() {
   CHECK(max_step <= expected * 1.1, "max phase step %u > expected %.0f", max_step, expected);
 }
 
+// ---------------------------------------------------------------------------
+// Derived signals
+
+static void test_rectify() {
+  CHECK(Rectify(0) == INT32_MIN, "Rectify(0) = %d", Rectify(0));
+  CHECK(Rectify(INT32_MAX) >= INT32_MAX - 2, "Rectify(max) = %d", Rectify(INT32_MAX));
+  CHECK(Rectify(INT32_MIN) == INT32_MAX, "Rectify(min) = %d", Rectify(INT32_MIN));
+  CHECK(Rectify(1000) == Rectify(-1000), "Rectify not symmetric");
+  // over one triangle cycle the rectified signal has two full cycles and stays continuous
+  int32_t prev = Rectify(Engine::Triangle(0));
+  int64_t max_step = 0;
+  int minima = 0;
+  bool falling = false;
+  for (uint64_t p = 0; p <= 0xFFFFFFFFull; p += 4096) {
+    const int32_t v = Rectify(Engine::Triangle(static_cast<uint32_t>(p)));
+    const int64_t step = std::llabs(static_cast<int64_t>(v) - prev);
+    if (step > max_step) max_step = step;
+    if (v < prev) falling = true;
+    if (v > prev && falling) { ++minima; falling = false; }
+    prev = v;
+  }
+  CHECK(max_step <= 4096 * 4 + 4, "Rectify discontinuity, step %lld", (long long)max_step);
+  CHECK(minima == 2, "Rectify should have 2 minima per triangle cycle inside the sweep, got %d", minima);
+}
+
+static void test_min_max() {
+  CHECK(MinOf(-5, 7) == -5 && MaxOf(-5, 7) == 7, "min/max basic");
+  CHECK(MinOf(INT32_MIN, INT32_MAX) == INT32_MIN && MaxOf(INT32_MIN, INT32_MAX) == INT32_MAX, "min/max extremes");
+}
+
+static void test_random4() {
+  // 16 distinct, evenly spaced levels covering the full range
+  int32_t prev = 0;
+  for (int n = 0; n < 16; ++n) {
+    const int32_t v = Random4(n & 8, n & 4, n & 2, n & 1);
+    if (n == 0) CHECK(v == INT32_MIN, "Random4(0) = %d", v);
+    if (n == 15) CHECK(v == INT32_MAX, "Random4(15) = %d", v);
+    if (n > 0) CHECK(v - static_cast<int64_t>(prev) == 286331153LL, "Random4 step %d -> %d uneven", n - 1, n);
+    prev = v;
+  }
+}
+
+static void test_cascade_trigger() {
+  CHECK(CascadeTrigger(-10, 5, 100), "should fire on rising zero crossing with positive neighbour");
+  CHECK(!CascadeTrigger(-10, 5, -100), "must not fire with negative neighbour");
+  CHECK(!CascadeTrigger(10, 5, 100), "must not fire without zero crossing");
+  CHECK(!CascadeTrigger(5, -10, 100), "must not fire on falling crossing");
+  // with real LFOs: fires sometimes, but not on every cycle
+  Engine e; e.Init(kSR);
+  e.SetPitch(4 * kOct);
+  int32_t prev = e.Bipolar(1);
+  int fired = 0, cycles = 0;
+  for (int s = 0; s < static_cast<int>(kSR) * 20; ++s) {
+    e.Process();
+    const int32_t cur = e.Bipolar(1);
+    if (prev < 0 && cur >= 0) ++cycles;
+    if (CascadeTrigger(prev, cur, e.Bipolar(0))) ++fired;
+    prev = cur;
+  }
+  CHECK(fired > 0 && fired < cycles, "cascade fired %d of %d cycles", fired, cycles);
+  std::printf("  cascade trigger: %d of %d cycles\n", fired, cycles);
+}
+
+static void test_sync_swing_average() {
+  // swung clock: alternating 600 / 1400 ticks. The averaged period is 1000,
+  // and the LFOs stay exactly aligned on every pulse.
+  SyncClock s; s.Init(); s.SetPpqn(2);
+  s.Tick(true, true, 0);
+  for (int p = 0; p < 40; ++p) {
+    const uint32_t len = (p & 1) ? 1400 : 600;
+    for (uint32_t t = 0; t + 1 < len; ++t) s.Tick(false, false, 0);
+    s.Tick(true, false, 0);
+  }
+  CHECK(s.period() == 1000, "swing period %u, expected 1000", s.period());
+  // 40 pulses at 2 ppqn = 20 beats: 1:1 at 0, /8 at 20/8 = 2.5 cycles -> half
+  CHECK(s.Phase({1, 1}, 0) == 0, "swing 1:1 at pulse = %u", s.Phase({1, 1}, 0));
+  CHECK(s.Phase({1, 8}, 0) == 0x80000000u, "swing /8 after 20 beats = %u", s.Phase({1, 8}, 0));
+}
+
 int main() {
+  test_rectify();
+  test_min_max();
+  test_random4();
+  test_cascade_trigger();
+  test_sync_swing_average();
   test_sync_grids_sane();
   test_sync_beat_alignment();
   test_sync_no_drift_long_run();

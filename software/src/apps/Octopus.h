@@ -37,12 +37,16 @@
  *   A + right encoder:     mode
  *
  * Editing an output (the bar blinks while it differs from the defaults):
- *   Left encoder:          parameter: Speed, Level, CV amount
+ *   Left encoder:          parameter: Speed, Source, Level, CV amount
  *   Right encoder:         value (choosing the default value makes it "Std" again)
  *   Left encoder push:     parameter back to Std
  *   Right encoder push:    done
  *   Speed: FREE = the speed of another output (own phase and drift stay),
  *          SYNC = any division of any grid.
+ *   Source: LFO, Rect (rectified, double rate), Min / Max (with the next
+ *          faster output), Trig (cascaded triggers: rising zero crossing while
+ *          the faster neighbour is positive), Rnd (4-bit steps from the signs
+ *          of this and the next three outputs) - after the øchd expander.
  *   Outputs that differ from the defaults get a dot under their bar.
  *
  * Anywhere:
@@ -142,7 +146,7 @@ public:
   static constexpr int kSetupPageItems = SETUP_POLARITY;
 
   // Polarity is on the Y button, not in the edit list (it stays the last param).
-  enum OutputParam { PARAM_SPEED, PARAM_LEVEL, PARAM_CV, PARAM_POLARITY, PARAM_COUNT };
+  enum OutputParam { PARAM_SPEED, PARAM_SOURCE, PARAM_LEVEL, PARAM_CV, PARAM_POLARITY, PARAM_COUNT };
   static constexpr int kEditParams = PARAM_POLARITY;
 
   // Per-output settings; every field has a "Std" value that follows the defaults.
@@ -153,6 +157,7 @@ public:
     int8_t level = 0;          // 0 = Std, else 1..10 V
     int8_t polarity = 0;       // 0 = Std, 1 = bipolar, 2 = unipolar
     int8_t cv_amount = kStd;   // kStd = Std, else -100..100 %
+    int8_t source = 0;         // octopus::Source, 0 = the LFO itself
   };
 
   void Start();
@@ -215,6 +220,10 @@ private:
   uint32_t trig_edges_ = 0;
   int32_t cv_value_ = 0;                   // CV at the default amount (hold, display)
   int32_t out_values_[kNumOutputs] = {};   // by output, A = slowest
+  int32_t core_[kNumOutputs] = {};         // LFO values before the source, by output
+  int32_t prev_core_[kNumOutputs] = {};    // previous tick (trigger edges)
+  int trig_ticks_[kNumOutputs] = {};       // remaining trigger pulse length
+  static constexpr int kTrigTicks = 83;    // ~5 ms
 
   // engine slot of an output: engine index 0 is the fastest LFO
   static int SlotOf(int output) { return kNumOutputs - 1 - output; }
@@ -263,7 +272,8 @@ private:
   }
 
   void Tick();
-  void ComputeSyncOutputs(int grid, int32_t cv_raw);
+  void ComputeSyncCore(int grid, int32_t cv_raw);
+  void DeriveOutputs();
   void SetDefaults();
   void DrawMainPage() const;
   void DrawSetupPage() const;
@@ -318,7 +328,10 @@ static const char * const kOctopusSetupLabels[AppOctopus::SETUP_ITEM_COUNT] = {
   "CV In", "CV Atten", "Hold below", "Drift", "Clock", "PPQN", "Reset", "Level", "Polarity"
 };
 static const char * const kOctopusParamLabels[AppOctopus::PARAM_COUNT] = {
-  "Speed", "Level", "CV Amt", "Polarity"
+  "Speed", "Source", "Level", "CV Amt", "Polarity"
+};
+static const char * const kOctopusSourceNames[octopus::SRC_COUNT] = {
+  "LFO", "Rect", "Min", "Max", "Trig", "Rnd"
 };
 
 // --- ISR helpers (in flash, see header comment) ------------------------------
@@ -392,19 +405,48 @@ FLASHMEM __attribute__((noinline)) void AppOctopus::Tick() {
     glide_ = kGlideTicks;
   }
   if (mode == kModeFree) {
-    for (int o = 0; o < kNumOutputs; ++o) SetOutput(o, engine_.Bipolar(SlotOf(o)));
+    for (int o = 0; o < kNumOutputs; ++o) core_[o] = engine_.Bipolar(SlotOf(o));
   } else if (!holding_) {
-    ComputeSyncOutputs(mode - 1, cv_raw);
+    ComputeSyncCore(mode - 1, cv_raw);
   }
+  DeriveOutputs();
   if (glide_) --glide_;
 }
 
-FLASHMEM __attribute__((noinline)) void AppOctopus::ComputeSyncOutputs(int grid, int32_t cv_raw) {
+FLASHMEM __attribute__((noinline)) void AppOctopus::ComputeSyncCore(int grid, int32_t cv_raw) {
   for (int o = 0; o < kNumOutputs; ++o) {
     const uint32_t offset = SyncPhaseOffset(cv_raw * CvAmountOf(o) / 100);
     const uint32_t phase = sync_.Phase(RatioOf(o, grid), 0) + offset;
-    SetOutput(o, octopus::Engine::Triangle(phase));
+    core_[o] = octopus::Engine::Triangle(phase);
   }
+}
+
+// Each output's source (expander functions). The neighbour is the next faster
+// output (H uses G); Rnd uses this LFO as msb plus the next three outputs.
+FLASHMEM __attribute__((noinline)) void AppOctopus::DeriveOutputs() {
+  for (int o = 0; o < kNumOutputs; ++o) {
+    const int nb = (o < kNumOutputs - 1) ? o + 1 : o - 1;
+    const int32_t x = core_[o];
+    switch (out_[o].source) {
+      case octopus::SRC_RECT: SetOutput(o, octopus::Rectify(x)); break;
+      case octopus::SRC_MIN:  SetOutput(o, octopus::MinOf(x, core_[nb])); break;
+      case octopus::SRC_MAX:  SetOutput(o, octopus::MaxOf(x, core_[nb])); break;
+      case octopus::SRC_RANDOM:
+        SetOutput(o, octopus::Random4(x >= 0,
+                                      core_[(o + 1) % kNumOutputs] >= 0,
+                                      core_[(o + 2) % kNumOutputs] >= 0,
+                                      core_[(o + 3) % kNumOutputs] >= 0));
+        break;
+      case octopus::SRC_TRIG:
+        // gate at the output level, 0V otherwise (no glide, no polarity)
+        if (octopus::CascadeTrigger(prev_core_[o], x, core_[nb])) trig_ticks_[o] = kTrigTicks;
+        out_values_[o] = trig_ticks_[o] ? LevelOf(o) * ONE_OCTAVE : 0;
+        if (trig_ticks_[o]) --trig_ticks_[o];
+        break;
+      default: SetOutput(o, x); break;
+    }
+  }
+  for (int o = 0; o < kNumOutputs; ++o) prev_core_[o] = core_[o];
 }
 
 // --- lifecycle / storage -----------------------------------------------------
@@ -448,7 +490,12 @@ FLASHMEM void AppOctopus::Start() {
   mark_until_ = 0;
   editing_ = false;
   edit_param_ = PARAM_SPEED;
-  for (int o = 0; o < kNumOutputs; ++o) out_values_[o] = 0;
+  for (int o = 0; o < kNumOutputs; ++o) {
+    out_values_[o] = 0;
+    core_[o] = 0;
+    prev_core_[o] = 0;
+    trig_ticks_[o] = 0;
+  }
   engine_.Init(OC_CORE_ISR_FREQ);
   sync_.Init();
 }
@@ -468,7 +515,7 @@ FLASHMEM void AppOctopus::Init() {
 //        speed (0 = own, n = output n-1), division (0 = own, n = kDivisions[n-1]),
 //        level (0 = Std), polarity (0 = Std, 1 = bi, 2 = uni),
 //        cv amount (0 = Std, n = n - 101 %)
-//  56-63 reserved
+//  56-63 source per output A..H (0 = LFO, see octopus::Source)
 // Zero always means "default", so reserved bytes can be used later without
 // breaking saved blocks.
 FLASHMEM size_t AppOctopus::SaveAppData(util::StreamBufferWriter &stream_buffer) const {
@@ -495,7 +542,7 @@ FLASHMEM size_t AppOctopus::SaveAppData(util::StreamBufferWriter &stream_buffer)
     stream_buffer.Write(static_cast<uint8_t>(s.polarity));
     stream_buffer.Write(static_cast<uint8_t>(s.cv_amount == kStd ? 0 : s.cv_amount + 101));
   }
-  for (int i = 0; i < 8; ++i) stream_buffer.Write(zero);
+  for (int o = 0; o < kNumOutputs; ++o) stream_buffer.Write(static_cast<uint8_t>(out_[o].source));
   return stream_buffer.written();
 }
 
@@ -523,7 +570,8 @@ FLASHMEM size_t AppOctopus::RestoreAppData(util::StreamBufferReader &stream_buff
   for (int o = 0; o < kNumOutputs; ++o) {
     for (int b = 0; b < 5; ++b) stream_buffer.Read(outs[o][b]);
   }
-  for (int i = 0; i < 8; ++i) stream_buffer.Read(skip);
+  uint8_t sources[kNumOutputs] = {};
+  for (int o = 0; o < kNumOutputs; ++o) stream_buffer.Read(sources[o]);
 
   if (version != kStorageVersion) {
     SetDefaults();
@@ -556,6 +604,7 @@ FLASHMEM size_t AppOctopus::RestoreAppData(util::StreamBufferReader &stream_buff
     s.polarity = (b[3] <= 2) ? static_cast<int8_t>(b[3]) : 0;
     s.cv_amount = (b[4] >= 1 && b[4] <= 201) ? static_cast<int8_t>(b[4] - 101) : static_cast<int8_t>(kStd);
     if (s.speed == o) s.speed = -1; // own speed is Std
+    s.source = (sources[o] < octopus::SRC_COUNT) ? static_cast<int8_t>(sources[o]) : 0;
   }
   return stream_buffer.read();
 }
@@ -599,7 +648,7 @@ FLASHMEM void AppOctopus::DrawDebugInfo() const { }
 FLASHMEM bool AppOctopus::Customized(int o) const {
   const OutputSettings &s = out_[o];
   const bool speed = (mode_ == kModeFree) ? (s.speed >= 0) : (s.division >= 0);
-  return speed || s.level || s.polarity || s.cv_amount != kStd;
+  return speed || s.source || s.level || s.polarity || s.cv_amount != kStd;
 }
 
 // Turning to the default value makes the parameter Std again.
@@ -618,6 +667,9 @@ FLASHMEM void AppOctopus::ChangeOutputParam(int o, int param, int direction) {
         const int next = constrain(cur + direction, 0, octopus::kNumDivisions - 1);
         s.division = (next == own) ? -1 : static_cast<int8_t>(next);
       }
+      break;
+    case PARAM_SOURCE:
+      s.source = static_cast<int8_t>(constrain(s.source + (direction > 0 ? 1 : -1), 0, octopus::SRC_COUNT - 1));
       break;
     case PARAM_LEVEL: {
       const int next = constrain(LevelOf(o) + direction, kLevelMin, kLevelMax);
@@ -645,6 +697,7 @@ FLASHMEM void AppOctopus::ResetOutputParam(int o, int param) {
       if (mode_ == kModeFree) s.speed = -1;
       else s.division = -1;
       break;
+    case PARAM_SOURCE:   s.source = 0; break;
     case PARAM_LEVEL:    s.level = 0; break;
     case PARAM_POLARITY: s.polarity = 0; break;
     case PARAM_CV:       s.cv_amount = static_cast<int8_t>(kStd); break;
@@ -667,6 +720,9 @@ FLASHMEM int AppOctopus::FormatOutputParam(char *buf, int o, int param) const {
       } else {
         p += FormatRatio(p, RatioOf(o, mode_ - 1));
       }
+      break;
+    case PARAM_SOURCE:
+      p = OctopusAppendStr(p, kOctopusSourceNames[s.source]);
       break;
     case PARAM_LEVEL:
       if (!s.level) p = OctopusAppendStr(p, "Std ");

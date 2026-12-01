@@ -223,6 +223,38 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Derived signals (after the øchd expander). All take and return full-scale
+// bipolar values (-2^31 .. 2^31-1), like Engine::Bipolar().
+// ---------------------------------------------------------------------------
+
+enum Source { SRC_LFO, SRC_RECT, SRC_MIN, SRC_MAX, SRC_TRIG, SRC_RANDOM, SRC_COUNT };
+
+// Full-wave rectified: |x| spread over the full range (twice the rate,
+// unipolar shape). 0 -> minimum, +-peak -> maximum.
+inline int32_t Rectify(int32_t x) {
+  const int64_t a = (x < 0) ? -static_cast<int64_t>(x) : static_cast<int64_t>(x); // 0..2^31
+  const int64_t v = a * 2 - 2147483648LL;
+  return v > 2147483647LL ? 2147483647 : static_cast<int32_t>(v);
+}
+
+inline int32_t MinOf(int32_t a, int32_t b) { return a < b ? a : b; }
+inline int32_t MaxOf(int32_t a, int32_t b) { return a > b ? a : b; }
+
+// 4-bit stepped value (16 levels over the full range) from four sign bits,
+// like an R-2R ladder fed by four LFOs. msb should be the slowest LFO, so the
+// value moves mostly in small steps.
+inline int32_t Random4(bool msb, bool b2, bool b1, bool lsb) {
+  const int n = (msb ? 8 : 0) | (b2 ? 4 : 0) | (b1 ? 2 : 0) | (lsb ? 1 : 0);
+  return static_cast<int32_t>(static_cast<int64_t>(n) * 286331153LL - 2147483648LL); // 286331153 = (2^32-1)/15
+}
+
+// Cascaded trigger: fires when an LFO crosses zero upwards while its faster
+// neighbour is positive. Gives irregular, related rhythms without randomness.
+inline bool CascadeTrigger(int32_t prev, int32_t cur, int32_t neighbour) {
+  return prev < 0 && cur >= 0 && neighbour > 0;
+}
+
+// ---------------------------------------------------------------------------
 // SYNC mode: eight clocked LFOs without drift.
 //
 // All phases are derived from one shared position (pulse count + fraction of
@@ -281,6 +313,7 @@ public:
     pulses_ = 0;
     ticks_since_ = 0;
     measured_period_ = 0;
+    last_interval_ = 0;
     period_ = 0;
     reset_window_ = 0;
     have_pulse_ = false;
@@ -309,7 +342,14 @@ public:
         reset_window_ = 0;
         ticks_since_ = 0;
       } else {
-        if (have_pulse_) measured_period_ = ticks_since_;
+        if (have_pulse_) {
+          // average of the last two intervals: smooths jitter and swing
+          // (alternating long/short pulses) without lagging behind tempo changes
+          const uint32_t interval = ticks_since_;
+          measured_period_ = last_interval_ ? static_cast<uint32_t>((static_cast<uint64_t>(last_interval_) + interval) / 2)
+                                            : interval;
+          last_interval_ = interval;
+        }
         ++pulses_;
         ticks_since_ = 0;
       }
@@ -347,6 +387,7 @@ private:
   uint64_t pulses_ = 0;
   uint32_t ticks_since_ = 0;
   uint32_t measured_period_ = 0;
+  uint32_t last_interval_ = 0;
   uint32_t period_ = 0;
   uint32_t reset_window_ = 0;
   bool have_pulse_ = false;
