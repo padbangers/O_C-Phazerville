@@ -25,6 +25,8 @@ static bool near_rel(double a, double b, double rel) {
 static constexpr float kSR = 16666.0f;
 static constexpr int kOct = kPitchPerOctave;
 
+static uint32_t phase_dist(uint32_t a, uint32_t b); // defined with the SyncClock tests
+
 static void test_precomputed_tables() {
   // base frequencies = 10 Hz * 2^-(sum of gaps)
   double oct = 0.0;
@@ -180,6 +182,68 @@ static void test_freeze() {
   CHECK(e.Bipolar(0) != held[0], "LFO1 did not resume after unfreeze");
 }
 
+static void test_slots() {
+  // slot 3 takes the speed of LFO 0, slot 5 runs one octave higher than the rest
+  Engine e; e.Init(kSR);
+  e.SetPitch(0);
+  e.SetSlot(3, 0, 0);
+  e.SetSlot(5, 5, kOct);
+  e.Process();
+  CHECK(e.src(3) == 0 && e.src(5) == 5, "src not stored");
+  CHECK(near_rel(e.ActualFrequency(3), Engine::Frequency(0, 0), 1e-6), "slot 3 freq %.9g, expected LFO1 %.9g", e.ActualFrequency(3), Engine::Frequency(0, 0));
+  CHECK(near_rel(e.ActualFrequency(5), Engine::Frequency(5, kOct), 1e-6), "slot 5 freq %.9g", e.ActualFrequency(5));
+  for (int i : {0, 1, 2, 4, 6, 7}) {
+    CHECK(near_rel(e.ActualFrequency(i), Engine::Frequency(i, 0), 1e-6), "slot %d changed: %.9g", i, e.ActualFrequency(i));
+  }
+  // own phase: slot 3 keeps its own start phase, it is not a copy of slot 0
+  CHECK(e.Phase(3) != e.Phase(0), "slot 3 is a copy of slot 0");
+  // same speed: after many samples the phase difference stays constant (no drift set)
+  const uint32_t d0 = e.Phase(3) - e.Phase(0);
+  for (int s = 0; s < 100000; ++s) e.Process();
+  const uint32_t d1 = e.Phase(3) - e.Phase(0);
+  CHECK(phase_dist(d0, d1) < 1000, "slot 3 runs at a different speed than slot 0 (%u vs %u)", d0, d1);
+  // with drift, slot 3 has its own detune and slowly moves against slot 0
+  e.SetDrift(100);
+  e.Process();
+  CHECK(!near_rel(e.ActualFrequency(3), e.ActualFrequency(0), 1e-4), "slot 3 has no own drift");
+  // SetPitch keeps the sources
+  e.SetPitch(-kOct);
+  e.Process();
+  CHECK(e.src(3) == 0, "SetPitch reset the source");
+  // out of range source is clamped
+  e.SetSlot(2, 99, 0);
+  CHECK(e.src(2) == kNumLfos - 1, "src clamp");
+}
+
+static void test_divisions() {
+  // strictly slowest -> fastest
+  for (int i = 1; i < kNumDivisions; ++i) {
+    const double a = static_cast<double>(kDivisions[i - 1].num) / kDivisions[i - 1].den;
+    const double b = static_cast<double>(kDivisions[i].num) / kDivisions[i].den;
+    CHECK(b > a, "kDivisions not sorted at %d", i);
+  }
+  // every grid ratio is in the list
+  for (int g = 0; g < GRID_COUNT; ++g) {
+    for (int i = 0; i < kNumLfos; ++i) {
+      CHECK(DivisionIndex(kGrids[g][i]) >= 0, "grid %d LFO%d ratio %u/%u missing in kDivisions", g, i + 1, kGrids[g][i].num, kGrids[g][i].den);
+    }
+  }
+  CHECK(DivisionIndex({5, 7}) == -1, "unknown ratio found");
+}
+
+static void test_reset_phases() {
+  Engine e; e.Init(kSR);
+  e.SetPitch(2 * kOct);
+  for (int s = 0; s < 12345; ++s) e.Process();
+  e.ResetPhases();
+  for (int i = 0; i < kNumLfos; ++i) CHECK(e.Phase(i) == kStartPhase[i], "LFO%d not at start phase after reset", i + 1);
+  // rate is kept
+  e.Process();
+  const uint32_t step = e.Phase(0) - kStartPhase[0];
+  const double expected = Engine::Frequency(0, 2 * kOct) / kSR * 4294967296.0;
+  CHECK(std::fabs(step - expected) <= 2.0, "rate lost after reset: step %u, expected %.1f", step, expected);
+}
+
 static void test_drift() {
   // 0% drift: exactly nominal
   {
@@ -233,7 +297,188 @@ static void test_drift() {
   CHECK(same, "engine not deterministic");
 }
 
+// ---------------------------------------------------------------------------
+// SyncClock
+
+// distance between two phases on the circle
+static uint32_t phase_dist(uint32_t a, uint32_t b) {
+  const uint32_t d = a - b;
+  return d > 0x80000000u ? (0u - d) : d;
+}
+
+// Feed `beats` beats of a steady clock (period ticks per pulse) into s.
+static void run_clock(SyncClock &s, int pulses, uint32_t period, uint32_t hint = 0) {
+  for (int p = 0; p < pulses; ++p) {
+    for (uint32_t t = 0; t + 1 < period; ++t) s.Tick(false, false, hint);
+    s.Tick(true, false, hint);
+  }
+}
+
+static void test_sync_grids_sane() {
+  for (int g = 0; g < GRID_COUNT; ++g) {
+    double prev = 1e9;
+    for (int i = 0; i < kNumLfos; ++i) {
+      const Ratio r = kGrids[g][i];
+      CHECK(r.num > 0 && r.den > 0, "grid %d LFO%d zero ratio", g, i + 1);
+      const double cycles_per_beat = static_cast<double>(r.num) / r.den;
+      CHECK(cycles_per_beat < prev, "grid %d LFO%d not slower than LFO%d", g, i + 1, i);
+      prev = cycles_per_beat;
+    }
+  }
+}
+
+static void test_sync_beat_alignment() {
+  SyncClock s; s.Init(); s.SetPpqn(1);
+  const uint32_t period = 1000;
+  s.Tick(true, true, 0); // reset + downbeat
+  run_clock(s, 2, period); // two pulses to learn the period
+  // now at the start of beat 2
+  CHECK(s.pulses() == 2, "pulses %llu", (unsigned long long)s.pulses());
+  CHECK(s.period() == period, "period %u", s.period());
+  const Ratio one = {1, 1}, half = {1, 2}, x4 = {4, 1}, div32 = {1, 32};
+  CHECK(s.Phase(one, 0) == 0, "1:1 at beat boundary = %u", s.Phase(one, 0));
+  CHECK(s.Phase(half, 0) == 0, "/2 at beat 2 = %u", s.Phase(half, 0));
+  run_clock(s, 1, period); // beat 3
+  CHECK(s.Phase(half, 0) == 0x80000000u, "/2 at beat 3 = %u", s.Phase(half, 0));
+  // halfway through the beat
+  for (uint32_t t = 0; t < period / 2; ++t) s.Tick(false, false, 0);
+  CHECK(phase_dist(s.Phase(one, 0), 0x80000000u) < 70000, "1:1 at half beat = %u", s.Phase(one, 0));
+  // x4 at a quarter beat after a boundary is back at 0
+  SyncClock q; q.Init(); q.Tick(true, true, 0); run_clock(q, 2, period);
+  for (uint32_t t = 0; t < period / 4; ++t) q.Tick(false, false, 0);
+  CHECK(phase_dist(q.Phase(x4, 0), 0) < 70000 * 4, "x4 at quarter beat = %u", q.Phase(x4, 0));
+  // /32 after 16 beats is exactly half
+  SyncClock d; d.Init(); d.Tick(true, true, 0); run_clock(d, 16, period);
+  CHECK(d.Phase(div32, 0) == 0x80000000u, "/32 after 16 beats = %u", d.Phase(div32, 0));
+}
+
+static void test_sync_no_drift_long_run() {
+  // 10,016 beats at a slightly odd period: on every common downbeat (multiple of 32
+  // beats for BIN) all LFOs must be exactly at phase 0.
+  SyncClock s; s.Init(); s.SetPpqn(1);
+  s.Tick(true, true, 0);
+  run_clock(s, 10016, 997);
+  for (int i = 0; i < kNumLfos; ++i) {
+    CHECK(s.Phase(kGrids[GRID_BIN][i], 0) == 0, "BIN LFO%d not at 0 after 10016 beats: %u", i + 1, s.Phase(kGrids[GRID_BIN][i], 0));
+  }
+  // ODD: common period is lcm(1,3,5,7,11,13,16) = 240240 beats; check LFOs individually
+  for (int i = 0; i < kNumLfos; ++i) {
+    const Ratio r = kGrids[GRID_ODD][i];
+    const uint64_t pos_mod = s.pulses() % r.den;
+    const uint32_t expected = static_cast<uint32_t>(static_cast<double>((pos_mod * r.num) % r.den) / r.den * 4294967296.0);
+    CHECK(s.Phase(r, 0) == expected, "ODD LFO%d phase %u, expected %u", i + 1, s.Phase(r, 0), expected);
+  }
+}
+
+static void test_sync_ppqn() {
+  SyncClock s; s.Init(); s.SetPpqn(4);
+  s.Tick(true, true, 0);
+  run_clock(s, 4 * 3, 250); // 3 beats at 4 ppqn
+  CHECK(s.Phase({1, 1}, 0) == 0, "1:1 at 4ppqn beat boundary = %u", s.Phase({1, 1}, 0));
+  CHECK(s.Phase({1, 2}, 0) == 0x80000000u, "/2 after 3 beats = %u", s.Phase({1, 2}, 0));
+  run_clock(s, 2, 250); // half a beat more
+  CHECK(s.Phase({1, 1}, 0) == 0x80000000u, "1:1 after 3.5 beats = %u", s.Phase({1, 1}, 0));
+  CHECK(near_rel(s.Bpm(), 1000000.0 / (250 * 4), 1e-6), "bpm %f", s.Bpm());
+  s.SetPpqn(0); CHECK(s.ppqn() == 1, "ppqn clamp low");
+  s.SetPpqn(99); CHECK(s.ppqn() == kMaxPpqn, "ppqn clamp high");
+}
+
+static void test_sync_clock_stops() {
+  SyncClock s; s.Init();
+  s.Tick(true, true, 0);
+  run_clock(s, 3, 1000);
+  CHECK(s.running(), "should be running");
+  // clock stops: phase must approach but never pass the next beat boundary
+  uint32_t last = 0;
+  for (int t = 0; t < 10000; ++t) {
+    s.Tick(false, false, 0);
+    const uint32_t p = s.Phase({1, 1}, 0);
+    CHECK(p >= last, "phase went backwards while waiting");
+    last = p;
+    if (p < last) break;
+  }
+  CHECK(last >= 0xFFFF0000u, "should wait just below the boundary, got %u", last);
+  CHECK(!s.running(), "should be stopped after 10 missing pulses");
+  // clock resumes: next pulse is the boundary
+  s.Tick(true, false, 0);
+  CHECK(s.Phase({1, 1}, 0) == 0, "after resume at boundary = %u", s.Phase({1, 1}, 0));
+}
+
+static void test_sync_reset() {
+  // reset and pulse on the same tick: position 0
+  {
+    SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    s.Tick(true, true, 0);
+    CHECK(s.pulses() == 0 && s.Phase({1, 1}, 0) == 0, "reset+pulse same tick: pulses %llu", (unsigned long long)s.pulses());
+  }
+  // reset, then pulse 10 ticks later (inside window): still position 0
+  {
+    SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    s.Tick(false, true, 0);
+    for (int t = 0; t < 9; ++t) s.Tick(false, false, 0);
+    s.Tick(true, false, 0);
+    CHECK(s.pulses() == 0, "pulse inside reset window advanced: %llu", (unsigned long long)s.pulses());
+  }
+  // reset, then pulse 100 ticks later (outside window): first pulse after downbeat
+  {
+    SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    s.Tick(false, true, 0);
+    for (int t = 0; t < 99; ++t) s.Tick(false, false, 0);
+    s.Tick(true, false, 0);
+    CHECK(s.pulses() == 1, "pulse after reset window: %llu", (unsigned long long)s.pulses());
+  }
+}
+
+static void test_sync_shift_and_hint() {
+  SyncClock s; s.Init();
+  s.Tick(true, true, 0);
+  run_clock(s, 3, 800);
+  for (int t = 0; t < 200; ++t) s.Tick(false, false, 0); // quarter beat
+  // 1:1 shifted +1 = x2 -> at quarter beat: half cycle
+  CHECK(phase_dist(s.Phase({1, 1}, 1), 0x80000000u) < 600000, "shift +1 at quarter beat = %u", s.Phase({1, 1}, 1));
+  // /2 shifted -1 = /4 equals {1,4}
+  CHECK(s.Phase({1, 2}, -1) == s.Phase({1, 4}, 0), "shift -1 mismatch");
+  // shift is clamped to +-kMaxShift
+  CHECK(s.Phase({1, 1}, 99) == s.Phase({1, 1}, kMaxShift), "shift clamp high");
+  CHECK(s.Phase({1, 1}, -99) == s.Phase({1, 1}, -kMaxShift), "shift clamp low");
+
+  // period hint (internal clock) overrides the measurement immediately
+  SyncClock h; h.Init();
+  h.Tick(true, true, 1234);
+  CHECK(h.period() == 1234 && h.running(), "hint period %u", h.period());
+  for (int t = 0; t < 617; ++t) h.Tick(false, false, 1234);
+  CHECK(phase_dist(h.Phase({1, 1}, 0), 0x80000000u) < 4000000, "hint half beat = %u", h.Phase({1, 1}, 0));
+}
+
+static void test_sync_continuity() {
+  // At a steady clock the 1:1 LFO advances smoothly, also across pulse boundaries.
+  SyncClock s; s.Init();
+  s.Tick(true, true, 0);
+  run_clock(s, 2, 1000);
+  uint32_t prev = s.Phase({1, 1}, 0);
+  uint32_t max_step = 0;
+  for (int p = 0; p < 20; ++p) {
+    for (int t = 0; t < 1000; ++t) {
+      s.Tick(t == 999, false, 0);
+      const uint32_t ph = s.Phase({1, 1}, 0);
+      const uint32_t step = ph - prev; // modular forward step
+      if (step > max_step) max_step = step;
+      prev = ph;
+    }
+  }
+  const double expected = 4294967296.0 / 1000.0;
+  CHECK(max_step <= expected * 1.1, "max phase step %u > expected %.0f", max_step, expected);
+}
+
 int main() {
+  test_sync_grids_sane();
+  test_sync_beat_alignment();
+  test_sync_no_drift_long_run();
+  test_sync_ppqn();
+  test_sync_clock_stops();
+  test_sync_reset();
+  test_sync_shift_and_hint();
+  test_sync_continuity();
   test_precomputed_tables();
   test_pitch_multiplier();
   test_frequencies();
@@ -243,6 +488,9 @@ int main() {
   test_slowest_long_run();
   test_pitch_change_keeps_phase();
   test_freeze();
+  test_slots();
+  test_divisions();
+  test_reset_phases();
   test_drift();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;

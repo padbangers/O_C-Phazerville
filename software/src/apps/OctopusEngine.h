@@ -96,25 +96,44 @@ public:
     for (int i = 0; i < kNumLfos; ++i) {
       phase_[i] = static_cast<uint64_t>(kStartPhase[i]) << 32;
       walk_[i] = 0.0f;
+      src_[i] = i;
+      pitch_[i] = 0;
     }
-    pitch_ = 0;
     drift_percent_ = 0;
     drift_counter_ = 0;
     frozen_ = false;
     rng_ = 0x2545F491u;
+    dirty_mask_ = kAllSlots;
     Recalculate();
   }
 
+  // Same rate for all LFOs, each at its own base frequency.
   // Rate in pitch units (1536 per octave), clamped to [kPitchMin, kPitchMax].
   void SetPitch(int32_t pitch) {
+    for (int i = 0; i < kNumLfos; ++i) SetSlot(i, src_[i], pitch);
+  }
+
+  // LFO `slot` runs at the base frequency of LFO `src` (its own phase and drift
+  // stay), at the given rate.
+  void SetSlot(int slot, int src, int32_t pitch) {
+    src = src < 0 ? 0 : (src >= kNumLfos ? kNumLfos - 1 : src);
     pitch = ClampPitch(pitch);
-    if (pitch != pitch_) { pitch_ = pitch; dirty_ = true; }
+    if (src != src_[slot] || pitch != pitch_[slot]) {
+      src_[slot] = src;
+      pitch_[slot] = pitch;
+      dirty_mask_ |= 1u << slot;
+    }
   }
 
   // Drift amount 0..100 %.
   void SetDrift(int percent) {
     percent = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
-    if (percent != drift_percent_) { drift_percent_ = percent; dirty_ = true; }
+    if (percent != drift_percent_) { drift_percent_ = percent; dirty_mask_ = kAllSlots; }
+  }
+
+  // Restart all LFOs at their start phases (manual reset). Rate and drift stay.
+  void ResetPhases() {
+    for (int i = 0; i < kNumLfos; ++i) phase_[i] = static_cast<uint64_t>(kStartPhase[i]) << 32;
   }
 
   // Frozen LFOs keep their phase (and thus their output value).
@@ -126,12 +145,9 @@ public:
     if (drift_percent_ > 0 && ++drift_counter_ >= kDriftInterval) {
       drift_counter_ = 0;
       UpdateDrift();
-      dirty_ = true;
+      dirty_mask_ = kAllSlots;
     }
-    if (dirty_) {
-      dirty_ = false;
-      Recalculate();
-    }
+    if (dirty_mask_) Recalculate();
     if (!frozen_) {
       for (int i = 0; i < kNumLfos; ++i) phase_[i] += inc_[i];
     }
@@ -143,7 +159,8 @@ public:
   }
 
   uint32_t Phase(int i) const { return static_cast<uint32_t>(phase_[i] >> 32); }
-  int32_t pitch() const { return pitch_; }
+  int32_t pitch(int i = 0) const { return pitch_[i]; }
+  int src(int i) const { return src_[i]; }
 
   // Current frequency of LFO i including drift (for tests).
   double ActualFrequency(int i) const {
@@ -179,6 +196,7 @@ public:
 
 private:
   static constexpr double kPhaseScale = 18446744073709551616.0; // 2^64
+  static constexpr uint32_t kAllSlots = (1u << kNumLfos) - 1;
 
   void Recalculate();
   void UpdateDrift();
@@ -195,12 +213,144 @@ private:
   uint64_t phase_[kNumLfos] = {};
   uint64_t inc_[kNumLfos] = {};
   float walk_[kNumLfos] = {};
-  int32_t pitch_ = 0;
+  int src_[kNumLfos] = {0, 1, 2, 3, 4, 5, 6, 7};
+  int32_t pitch_[kNumLfos] = {};
   int drift_percent_ = 0;
   int drift_counter_ = 0;
   bool frozen_ = false;
-  bool dirty_ = false;
+  uint32_t dirty_mask_ = 0;
   uint32_t rng_ = 0x2545F491u;
+};
+
+// ---------------------------------------------------------------------------
+// SYNC mode: eight clocked LFOs without drift.
+//
+// All phases are derived from one shared position (pulse count + fraction of
+// the current pulse), so the LFOs can never drift apart; they all meet on
+// common downbeats. A rising-edge clock (or the internal clock) advances the
+// pulse count; the fraction is interpolated from the measured pulse period and
+// clamped below 1, so if the clock stops the LFOs wait at the next boundary.
+// ---------------------------------------------------------------------------
+
+struct Ratio {
+  uint16_t num; // LFO cycles ...
+  uint16_t den; // ... per this many beats
+};
+
+enum Grid { GRID_BIN, GRID_ODD, GRID_TRI, GRID_BARS, GRID_COUNT };
+
+// Divisions per grid, LFO 1 (fastest) .. LFO 8 (slowest), relative to one beat.
+static constexpr Ratio kGrids[GRID_COUNT][kNumLfos] = {
+  // BIN:  x4, x2, 1, /2, /4, /8, /16, /32
+  { {4, 1}, {2, 1}, {1, 1}, {1, 2}, {1, 4}, {1, 8}, {1, 16}, {1, 32} },
+  // ODD:  x2, 1, /3, /5, /7, /11, /13, /16
+  { {2, 1}, {1, 1}, {1, 3}, {1, 5}, {1, 7}, {1, 11}, {1, 13}, {1, 16} },
+  // TRI:  x3, x3/2, 1, /3, /6, /12, /24, /48
+  { {3, 1}, {3, 2}, {1, 1}, {1, 3}, {1, 6}, {1, 12}, {1, 24}, {1, 48} },
+  // BARS (4/4): 1, 2, 4, 8, 16, 32, 64, 128 bars
+  { {1, 4}, {1, 8}, {1, 16}, {1, 32}, {1, 64}, {1, 128}, {1, 256}, {1, 512} },
+};
+
+// Every division used by any grid, slowest first. Per-output speed in SYNC
+// mode picks from this list.
+static constexpr int kNumDivisions = 23;
+static constexpr Ratio kDivisions[kNumDivisions] = {
+  {1, 512}, {1, 256}, {1, 128}, {1, 64}, {1, 48}, {1, 32}, {1, 24}, {1, 16},
+  {1, 13}, {1, 12}, {1, 11}, {1, 8}, {1, 7}, {1, 6}, {1, 5}, {1, 4},
+  {1, 3}, {1, 2}, {1, 1}, {3, 2}, {2, 1}, {3, 1}, {4, 1}
+};
+
+// Index of a ratio in kDivisions, or -1.
+inline int DivisionIndex(Ratio r) {
+  for (int i = 0; i < kNumDivisions; ++i) {
+    if (kDivisions[i].num == r.num && kDivisions[i].den == r.den) return i;
+  }
+  return -1;
+}
+
+static constexpr int kMaxShift = 4;      // grid shift range: x16 .. /16
+static constexpr int kMaxPpqn = 24;
+
+class SyncClock {
+public:
+  // A pulse up to this many ticks after a reset counts as the downbeat itself
+  // (reset and clock usually arrive together, in either order). 2 ms.
+  static constexpr uint32_t kResetWindow = 33;
+
+  void Init() {
+    pulses_ = 0;
+    ticks_since_ = 0;
+    measured_period_ = 0;
+    period_ = 0;
+    reset_window_ = 0;
+    have_pulse_ = false;
+    ppqn_ = 1;
+  }
+
+  void SetPpqn(int ppqn) { ppqn_ = ppqn < 1 ? 1 : (ppqn > kMaxPpqn ? kMaxPpqn : ppqn); }
+  int ppqn() const { return ppqn_; }
+
+  // Call once per ISR tick.
+  //  pulse:       clock pulse (rising edge) on this tick
+  //  reset:       reset on this tick
+  //  period_hint: known pulse period in ticks (internal clock), or 0 to measure
+  void Tick(bool pulse, bool reset, uint32_t period_hint) {
+    if (ticks_since_ < 0xFFFFFFFFu) ++ticks_since_;
+
+    if (reset) {
+      pulses_ = 0;
+      ticks_since_ = 0;
+      reset_window_ = kResetWindow;
+    }
+
+    if (pulse) {
+      if (reset_window_ > 0) {
+        // this pulse is the downbeat the reset referred to
+        reset_window_ = 0;
+        ticks_since_ = 0;
+      } else {
+        if (have_pulse_) measured_period_ = ticks_since_;
+        ++pulses_;
+        ticks_since_ = 0;
+      }
+      have_pulse_ = true;
+    } else if (reset_window_ > 0) {
+      --reset_window_;
+    }
+
+    period_ = period_hint ? period_hint : measured_period_;
+  }
+
+  // Fraction of the current pulse, 0..65535 (clamped: waits if the clock stops).
+  uint32_t Frac16() const {
+    if (!period_) return 0;
+    const uint64_t f = (static_cast<uint64_t>(ticks_since_) << 16) / period_;
+    return f > 65535 ? 65535 : static_cast<uint32_t>(f);
+  }
+
+  // Clock considered stopped after 4 missing pulses (or before the first period is known).
+  bool running() const { return period_ && ticks_since_ <= 4 * period_; }
+
+  uint64_t pulses() const { return pulses_; }
+  uint32_t period() const { return period_; }
+
+  // Tempo in BPM for display (ISR tick = 60 us), 0 if unknown.
+  float Bpm() const {
+    if (!period_) return 0.0f;
+    return 1000000.0f / (static_cast<float>(period_) * ppqn_);
+  }
+
+  // Phase (0..2^32-1) of an LFO with the given ratio, shifted by 2^shift.
+  uint32_t Phase(Ratio r, int shift) const;
+
+private:
+  uint64_t pulses_ = 0;
+  uint32_t ticks_since_ = 0;
+  uint32_t measured_period_ = 0;
+  uint32_t period_ = 0;
+  uint32_t reset_window_ = 0;
+  bool have_pulse_ = false;
+  int ppqn_ = 1;
 };
 
 // --- Rarely executed functions ---
@@ -226,10 +376,38 @@ OCTOPUS_COLD double Engine::PitchMultiplier(int32_t pitch) {
 
 OCTOPUS_COLD void Engine::Recalculate() {
   const double samples_to_phase = kPhaseScale / sample_rate_;
-  const double multiplier = PitchMultiplier(pitch_);
+  // most slots usually share one pitch: reuse the multiplier
+  int32_t last_pitch = 0;
+  double multiplier = 0.0;
+  bool have_multiplier = false;
   for (int i = 0; i < kNumLfos; ++i) {
-    inc_[i] = static_cast<uint64_t>(kBaseFreqHz[i] * multiplier * DriftFactor(i) * samples_to_phase);
+    if (!(dirty_mask_ & (1u << i))) continue;
+    if (!have_multiplier || pitch_[i] != last_pitch) {
+      last_pitch = pitch_[i];
+      multiplier = PitchMultiplier(last_pitch);
+      have_multiplier = true;
+    }
+    inc_[i] = static_cast<uint64_t>(kBaseFreqHz[src_[i]] * multiplier * DriftFactor(i) * samples_to_phase);
   }
+  dirty_mask_ = 0;
+}
+
+// Runs every tick in SYNC mode, but from flash: RAM1 is the scarcer resource.
+OCTOPUS_COLD uint32_t SyncClock::Phase(Ratio r, int shift) const {
+  shift = shift < -kMaxShift ? -kMaxShift : (shift > kMaxShift ? kMaxShift : shift);
+  uint32_t num = r.num;
+  uint32_t den = r.den;
+  if (shift > 0) num <<= shift;
+  else if (shift < 0) den <<= -shift;
+
+  // One LFO cycle lasts den/num beats = ppqn*den/num pulses.
+  // Position within (ppqn*den) pulses, in 1/65536 pulse units:
+  const uint64_t pulses_per_den = static_cast<uint64_t>(ppqn_) * den;
+  const uint64_t pos = (pulses_ % pulses_per_den) * 65536u + Frac16();
+  // cycles completed = pos * num / (pulses_per_den * 65536); keep the fraction
+  const uint64_t span = pulses_per_den * 65536u;
+  const uint64_t r_pos = (pos * num) % span;
+  return static_cast<uint32_t>(static_cast<double>(r_pos) / static_cast<double>(span) * 4294967296.0);
 }
 
 OCTOPUS_COLD void Engine::UpdateDrift() {
