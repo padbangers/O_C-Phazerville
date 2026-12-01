@@ -9,6 +9,8 @@ In the **SYNC** modes the same eight LFOs lock to a clock at fixed divisions, wi
 
 Octopus is made for the O.R.N.8 (Teensy 4.1, eight outputs).
 
+![Octopus main page in FREE mode](images/Octopus-FREE.gif)
+
 ### Outputs and display
 
 Outputs **A–H** run from the **slowest (A)** to the **fastest (H)** LFO. The bars on the screen show the outputs in the same order, left to right. In the I/O view they are named `LFO A` … `LFO H`.

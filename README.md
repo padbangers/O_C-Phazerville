@@ -1,3 +1,17 @@
+## 🐙 Octopus – Padbangers fork
+
+This fork adds **Octopus**, a full-screen app for **O.R.N.8 / Teensy 4.1**: eight triangle LFOs on one shared rate, free-running with analog-style drift or locked to a clock, with per-output speed, level, polarity, CV amount and expander sources (rectified, min/max, cascaded triggers, 4-bit random).
+
+![Octopus main page in FREE mode](docs/images/Octopus-FREE.gif)
+
+* **Download:** [Octopus 1.0 beta release](https://github.com/padbangers/O_C-Phazerville/releases/tag/octopus-1.0-beta) (firmware `.hex` + manual in English and German)
+* **Docs:** [docs/_apps/Octopus.md](docs/_apps/Octopus.md) · Manual: [English](manual/Padbangers-Octopus-1.0-beta-Manual-EN.pdf) · [Deutsch](manual/Padbangers-Octopus-1.0-beta-Handbuch.pdf)
+* **Source:** `software/src/apps/Octopus.h`, `software/src/apps/OctopusEngine.h`, tests in `software/test/octopus/`, build with `./build-orn8.sh`
+
+Beta – please back up your presets with **Backup / Restore** before flashing. Everything below is the original Phazerville README.
+
+---
+
 [![PlatformIO CI](https://github.com/djphazer/O_C-Phazerville/actions/workflows/firmware.yml/badge.svg)](https://github.com/djphazer/O_C-Phazerville/actions/workflows/firmware.yml) [![GitHub Release](https://img.shields.io/github/v/release/djphazer/O_C-Phazerville)](https://github.com/djphazer/O_C-Phazerville/releases/latest)
 
 Phazerville Suite - firmware for o_C and O.R.N.8
