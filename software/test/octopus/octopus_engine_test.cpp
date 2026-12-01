@@ -411,22 +411,84 @@ static void test_sync_reset() {
     s.Tick(true, true, 0);
     CHECK(s.pulses() == 0 && s.Phase({1, 1}, 0) == 0, "reset+pulse same tick: pulses %llu", (unsigned long long)s.pulses());
   }
-  // reset, then pulse 10 ticks later (inside window): still position 0
+  // reset mid-beat, then pulse 10 ticks later: that pulse is the downbeat, position 0
   {
     SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    for (int t = 0; t < 240; ++t) s.Tick(false, false, 0);
     s.Tick(false, true, 0);
     for (int t = 0; t < 9; ++t) s.Tick(false, false, 0);
     s.Tick(true, false, 0);
     CHECK(s.pulses() == 0, "pulse inside reset window advanced: %llu", (unsigned long long)s.pulses());
   }
-  // reset, then pulse 100 ticks later (outside window): first pulse after downbeat
+  // reset mid-beat (A button): the LFOs wait at 0, the next pulse is the downbeat
   {
     SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    for (int t = 0; t < 250; ++t) s.Tick(false, false, 0);
     s.Tick(false, true, 0);
-    for (int t = 0; t < 99; ++t) s.Tick(false, false, 0);
+    CHECK(s.waiting_for_downbeat(), "should wait for the downbeat after a mid-beat reset");
+    bool stayed = true;
+    for (int t = 0; t < 248; ++t) { s.Tick(false, false, 0); if (s.Phase({4, 1}, 0) != 0) stayed = false; }
+    CHECK(stayed, "LFOs moved while waiting for the downbeat");
     s.Tick(true, false, 0);
-    CHECK(s.pulses() == 1, "pulse after reset window: %llu", (unsigned long long)s.pulses());
+    CHECK(s.pulses() == 0 && !s.waiting_for_downbeat(), "next pulse should be the downbeat: %llu", (unsigned long long)s.pulses());
+    // and from there they run normally, without a jump
+    for (int t = 0; t < 125; ++t) s.Tick(false, false, 0);
+    CHECK(phase_dist(s.Phase({1, 1}, 0), 0x40000000u) < 20000000, "quarter pulse after downbeat = %u", s.Phase({1, 1}, 0));
   }
+  // reset shortly after a pulse (inside the window): that pulse was the downbeat, no jump
+  {
+    SyncClock s; s.Init(); s.Tick(true, false, 0); run_clock(s, 5, 500);
+    for (int t = 0; t < 9; ++t) s.Tick(false, false, 0);
+    s.Tick(false, true, 0);
+    CHECK(s.pulses() == 0 && !s.waiting_for_downbeat(), "late reset: pulses %llu", (unsigned long long)s.pulses());
+    const uint32_t expected = static_cast<uint32_t>(10.0 / 500.0 * 4294967296.0);
+    CHECK(phase_dist(s.Phase({1, 1}, 0), expected) < 2000000, "late reset phase %u, expected ~%u", s.Phase({1, 1}, 0), expected);
+  }
+}
+
+static void test_sync_pause_and_tempo_drop() {
+  // clock stops for a while and restarts at the same tempo: the period is kept
+  SyncClock s; s.Init();
+  s.Tick(true, true, 0);
+  run_clock(s, 6, 1000);
+  for (int t = 0; t < 20000; ++t) s.Tick(false, false, 0);
+  CHECK(!s.running(), "should be stopped during the pause");
+  s.Tick(true, false, 0);
+  CHECK(s.period() == 1000, "period after pause %u, expected 1000", s.period());
+  run_clock(s, 1, 1000);
+  CHECK(s.period() == 1000, "period one pulse after pause %u", s.period());
+  // tempo drops by 5x: the first long interval looks like a pause, the next one is taken
+  run_clock(s, 2, 1000);
+  run_clock(s, 1, 5000);
+  CHECK(s.period() == 1000, "first long interval should be discarded, period %u", s.period());
+  run_clock(s, 1, 5000);
+  CHECK(s.period() == 5000, "second long interval should be taken, period %u", s.period());
+  run_clock(s, 1, 5000);
+  CHECK(s.period() == 5000, "period after tempo drop %u", s.period());
+}
+
+static void test_sync_swing_smooth() {
+  // swung 2-ppqn clock (60/40): the 1:1 LFO (one cycle per beat = 2 pulses)
+  // must move evenly, without stalls or jumps
+  SyncClock s; s.Init(); s.SetPpqn(2);
+  s.Tick(true, true, 0);
+  for (int p = 0; p < 4; ++p) run_clock(s, 1, (p & 1) ? 800 : 1200); // learn the pair period
+  uint32_t prev = s.Phase({1, 1}, 0);
+  uint32_t max_step = 0, min_step = 0xFFFFFFFFu;
+  for (int p = 0; p < 20; ++p) {
+    const uint32_t len = (p & 1) ? 800 : 1200;
+    for (uint32_t t = 0; t < len; ++t) {
+      s.Tick(t + 1 == len, false, 0);
+      const uint32_t ph = s.Phase({1, 1}, 0);
+      const uint32_t step = ph - prev;
+      if (step > max_step) max_step = step;
+      if (step < min_step) min_step = step;
+      prev = ph;
+    }
+  }
+  const double expected = 4294967296.0 / 2000.0;
+  CHECK(max_step <= expected * 1.02 && min_step >= expected * 0.98,
+        "swing steps %u..%u, expected ~%.0f", min_step, max_step, expected);
 }
 
 static void test_sync_shift_and_hint() {
@@ -555,6 +617,8 @@ int main() {
   test_random4();
   test_cascade_trigger();
   test_sync_swing_average();
+  test_sync_pause_and_tempo_drop();
+  test_sync_swing_smooth();
   test_sync_grids_sane();
   test_sync_beat_alignment();
   test_sync_no_drift_long_run();

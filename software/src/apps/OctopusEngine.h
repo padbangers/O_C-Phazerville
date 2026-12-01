@@ -22,7 +22,8 @@
  * OctopusEngine.h
  *
  * Eight free-running triangle LFOs sharing one global rate.
- * LFO 1 is the fastest, LFO 8 the slowest. The spacing between neighbours is
+ * Engine index 0 is the fastest LFO, index 7 the slowest (the app maps them to
+ * outputs H..A). The spacing between neighbours is
  * irregular and not an integer ratio, so the pattern practically never repeats.
  *
  * Rate is given in pitch units (1536 per octave, the same scale as o_C CV
@@ -305,18 +306,22 @@ static constexpr int kMaxPpqn = 24;
 
 class SyncClock {
 public:
-  // A pulse up to this many ticks after a reset counts as the downbeat itself
-  // (reset and clock usually arrive together, in either order). 2 ms.
+  // A reset up to this many ticks after a pulse refers to that pulse (reset and
+  // clock usually arrive together, in either order). 2 ms.
   static constexpr uint32_t kResetWindow = 33;
 
   void Init() {
     pulses_ = 0;
     ticks_since_ = 0;
+    ticks_since_anchor_ = 0;
     measured_period_ = 0;
     last_interval_ = 0;
+    prev_interval_ = 0;
     period_ = 0;
-    reset_window_ = 0;
+    pair_period_ = 0;
     have_pulse_ = false;
+    pending_downbeat_ = false;
+    accept_next_ = false;
     ppqn_ = 1;
   }
 
@@ -327,49 +332,64 @@ public:
   //  pulse:       clock pulse (rising edge) on this tick
   //  reset:       reset on this tick
   //  period_hint: known pulse period in ticks (internal clock), or 0 to measure
+  //
+  // Reset: if the last pulse came at most kResetWindow ticks ago, that pulse
+  // becomes the downbeat (no jump). Otherwise the LFOs wait at the start and the
+  // next pulse becomes the downbeat (a reset mid-beat never jumps either).
   void Tick(bool pulse, bool reset, uint32_t period_hint) {
     if (ticks_since_ < 0xFFFFFFFFu) ++ticks_since_;
+    if (ticks_since_anchor_ < 0xFFFFFFFFu) ++ticks_since_anchor_;
 
     if (reset) {
       pulses_ = 0;
-      ticks_since_ = 0;
-      reset_window_ = kResetWindow;
+      if (!pulse && have_pulse_ && ticks_since_ <= kResetWindow) {
+        ticks_since_anchor_ = ticks_since_;
+        pending_downbeat_ = false;
+      } else {
+        pending_downbeat_ = true;
+      }
     }
 
     if (pulse) {
-      if (reset_window_ > 0) {
-        // this pulse is the downbeat the reset referred to
-        reset_window_ = 0;
-        ticks_since_ = 0;
+      if (have_pulse_) MeasureInterval(ticks_since_);
+      if (pending_downbeat_) {
+        pending_downbeat_ = false;
+        pulses_ = 0;
       } else {
-        if (have_pulse_) {
-          // average of the last two intervals: smooths jitter and swing
-          // (alternating long/short pulses) without lagging behind tempo changes
-          const uint32_t interval = ticks_since_;
-          measured_period_ = last_interval_ ? static_cast<uint32_t>((static_cast<uint64_t>(last_interval_) + interval) / 2)
-                                            : interval;
-          last_interval_ = interval;
-        }
         ++pulses_;
-        ticks_since_ = 0;
       }
+      ticks_since_ = 0;
+      if ((pulses_ & 1) == 0) ticks_since_anchor_ = 0;
       have_pulse_ = true;
-    } else if (reset_window_ > 0) {
-      --reset_window_;
     }
 
     period_ = period_hint ? period_hint : measured_period_;
+    pair_period_ = period_hint ? 2 * period_hint
+                 : (prev_interval_ ? prev_interval_ + last_interval_ : 2 * measured_period_);
   }
 
-  // Fraction of the current pulse, 0..65535 (clamped: waits if the clock stops).
-  uint32_t Frac16() const {
-    if (!period_) return 0;
-    const uint64_t f = (static_cast<uint64_t>(ticks_since_) << 16) / period_;
-    return f > 65535 ? 65535 : static_cast<uint32_t>(f);
+  // Position since the downbeat in 1/65536 pulses.
+  // Interpolated over pulse pairs: the position runs evenly from one even pulse
+  // to the next and is re-aligned there, so swung clocks (alternating long and
+  // short pulses) move smoothly. It is clamped just below the next even pulse,
+  // so if the clock stops the LFOs wait there. Waiting for a downbeat after a
+  // reset: 0.
+  uint64_t Position16() const {
+    if (pending_downbeat_) return 0;
+    const uint64_t anchor = pulses_ & ~static_cast<uint64_t>(1);
+    uint64_t f;
+    if (pair_period_) {
+      f = (static_cast<uint64_t>(ticks_since_anchor_) << 17) / pair_period_;
+      if (f > 131071) f = 131071;
+    } else {
+      f = (pulses_ & 1) ? 65536 : 0; // no timing yet: step with the pulses
+    }
+    return anchor * 65536 + f;
   }
 
   // Clock considered stopped after 4 missing pulses (or before the first period is known).
   bool running() const { return period_ && ticks_since_ <= 4 * period_; }
+  bool waiting_for_downbeat() const { return pending_downbeat_; }
 
   uint64_t pulses() const { return pulses_; }
   uint32_t period() const { return period_; }
@@ -384,13 +404,37 @@ public:
   uint32_t Phase(Ratio r, int shift) const;
 
 private:
+  // Pulse period = average of the last two intervals (smooths jitter).
+  // After a pause (interval > 4 periods) the interval is discarded; the next
+  // one is always accepted, so a real tempo drop is not mistaken for pauses.
+  void MeasureInterval(uint32_t interval) {
+    const bool gap = measured_period_ && !accept_next_ &&
+                     static_cast<uint64_t>(interval) > 4ull * measured_period_;
+    if (gap) {
+      prev_interval_ = 0;
+      last_interval_ = 0;
+      accept_next_ = true;
+      return;
+    }
+    accept_next_ = false;
+    prev_interval_ = last_interval_;
+    last_interval_ = interval;
+    measured_period_ = prev_interval_
+        ? static_cast<uint32_t>((static_cast<uint64_t>(prev_interval_) + last_interval_) / 2)
+        : last_interval_;
+  }
+
   uint64_t pulses_ = 0;
-  uint32_t ticks_since_ = 0;
+  uint32_t ticks_since_ = 0;         // since the last pulse
+  uint32_t ticks_since_anchor_ = 0;  // since the last even pulse
   uint32_t measured_period_ = 0;
   uint32_t last_interval_ = 0;
-  uint32_t period_ = 0;
-  uint32_t reset_window_ = 0;
+  uint32_t prev_interval_ = 0;
+  uint32_t period_ = 0;              // per pulse
+  uint32_t pair_period_ = 0;         // per two pulses
   bool have_pulse_ = false;
+  bool pending_downbeat_ = false;
+  bool accept_next_ = false;
   int ppqn_ = 1;
 };
 
@@ -444,9 +488,9 @@ OCTOPUS_COLD uint32_t SyncClock::Phase(Ratio r, int shift) const {
   // One LFO cycle lasts den/num beats = ppqn*den/num pulses.
   // Position within (ppqn*den) pulses, in 1/65536 pulse units:
   const uint64_t pulses_per_den = static_cast<uint64_t>(ppqn_) * den;
-  const uint64_t pos = (pulses_ % pulses_per_den) * 65536u + Frac16();
-  // cycles completed = pos * num / (pulses_per_den * 65536); keep the fraction
   const uint64_t span = pulses_per_den * 65536u;
+  const uint64_t pos = Position16() % span;
+  // cycles completed = pos * num / span; keep the fraction
   const uint64_t r_pos = (pos * num) % span;
   return static_cast<uint32_t>(static_cast<double>(r_pos) / static_cast<double>(span) * 4294967296.0);
 }

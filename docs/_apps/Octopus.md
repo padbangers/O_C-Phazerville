@@ -11,7 +11,7 @@ Octopus is made for the O.R.N.8 (Teensy 4.1, eight outputs).
 
 ### Outputs and display
 
-Outputs **A–H** run from the **slowest (A)** to the **fastest (H)** LFO. The bars on the screen show the outputs in the same order, left to right. In the I/O view they are named `LFO 1` … `LFO 8`.
+Outputs **A–H** run from the **slowest (A)** to the **fastest (H)** LFO. The bars on the screen show the outputs in the same order, left to right. In the I/O view they are named `LFO A` … `LFO H`.
 
 In FREE mode, the bottom line shows the cycle time of the slowest LFO (left), the frequency of the fastest LFO (right) and the drift state (middle, highlighted when on). In SYNC mode it shows the tempo, the clock source with a flashing clock symbol on every pulse, and the slowest division.
 
@@ -27,7 +27,7 @@ A dot under a bar marks an output that differs from the defaults.
 | `TRI`  | /48, /24, /12, /6, /3, 1, x3/2, x3                  |
 | `BARS` | 128, 64, 32, 16, 8, 4, 2, 1 bars (4/4)               |
 
-In the SYNC modes all LFOs are derived from one shared beat position, so they never drift apart and meet on common downbeats. If the clock stops, the LFOs wait at the next beat.
+In the SYNC modes all LFOs are derived from one shared beat position, so they never drift apart and meet on common downbeats. The position is interpolated over pairs of clock pulses, so swung clocks move smoothly. If the clock stops, the LFOs wait. A reset trigger that arrives up to 2 ms after a clock pulse refers to that pulse; otherwise the next pulse becomes the downbeat.
 
 ### Controls
 
@@ -38,7 +38,7 @@ In the SYNC modes all LFOs are derived from one shared beat position, so they ne
 
 |                 | Function                                                                 |
 | --------------- | ------------------------------------------------------------------------ |
-| A               | Reset (FREE: restart all LFOs, SYNC: back to the downbeat)               |
+| A               | Reset (FREE: restart all LFOs, SYNC: the next clock pulse becomes the downbeat; the LFOs wait at the start until then) |
 | B               | Hold on/off (latching)                                                   |
 | Y               | Polarity of the selected output, or the default for all outputs if none is selected |
 | Z               | Internal clock: Stop → Arm → Start                                       |
@@ -63,8 +63,8 @@ Select an output with the right encoder and press it. While editing, the bar bli
 | Parameter | Meaning |
 | --------- | ------- |
 | `Speed`   | FREE: run at the speed of another output (A–H). The output keeps its own phase and drift, so it slowly moves against the original. SYNC: any division of any grid, /512 … x4. |
-| `Source`  | `LFO`: the triangle. `Rect`: full-wave rectified (twice the rate). `Min` / `Max`: lower / higher of this and the next faster output. `Trig`: cascaded triggers – a pulse whenever this LFO rises through zero while the next faster one is positive. `Rnd`: 4-bit stepped voltage from the signs of this and the next three outputs (like an R-2R ladder). |
-| `Level`   | Output level, 1–10 V peak, or `Std`. |
+| `Source`  | `LFO`: the triangle. `Rect`: full-wave rectified (twice the rate). `Min` / `Max`: lower / higher of this and the next faster output. `Trig`: cascaded triggers – a pulse whenever this LFO rises through zero while the next faster one is positive. `Rnd`: 4-bit stepped voltage from the signs of four neighbouring outputs, starting at this one (E–H for F, G and H), like an R-2R ladder. |
+| `Level`   | Output level, 1–10 V peak, or `Std`. On hardware with a smaller range (e.g. -3…+6 V) the waveform is scaled down to fit instead of being clipped. |
 | `CV Amt`  | How much the rate CV affects this output (-100 … +100 %), or `Std`. |
 
 Turning a value back to the default makes it `Std` again, so it follows the defaults page.

@@ -27,7 +27,8 @@
  *          clocked LFOs at fixed divisions, no drift (SYNC)
  *
  * Outputs A-H: slowest (A) .. fastest (H), shown left to right as bars,
- * named "LFO 1".."LFO 8" in the I/O view.
+ * named "LFO A".."LFO H" in the I/O view. (Inside the engine, index 0 is the
+ * fastest LFO; SlotOf() converts.)
  *
  * Main page:
  *   Left encoder:          rate (FREE only, 1/16 octave steps, +-4 octaves)
@@ -46,7 +47,7 @@
  *   Source: LFO, Rect (rectified, double rate), Min / Max (with the next
  *          faster output), Trig (cascaded triggers: rising zero crossing while
  *          the faster neighbour is positive), Rnd (4-bit steps from the signs
- *          of this and the next three outputs) - after the øchd expander.
+ *          of four neighbouring outputs) - after the øchd expander.
  *   Outputs that differ from the defaults get a dot under their bar.
  *
  * Anywhere:
@@ -212,6 +213,7 @@ private:
   // ISR state
   bool holding_ = false;     // cv hold or latched hold
   bool cv_holding_ = false;  // cv below threshold (with hysteresis)
+  bool was_holding_ = false;
   bool int_clock_running_ = false;
   bool clock_primed_ = false;
   int active_mode_ = kModeFree;
@@ -238,12 +240,16 @@ private:
   }
   bool Customized(int o) const;
 
+  // Effective polarity and peak output value (defined below, in flash).
+  bool OutUnipolar(int o) const;
+  int32_t AmplitudeOf(int o) const;
+
   // Full-scale triangle -> output value (1536 per volt) at the output's level/polarity.
   // Always inlined into its (flash) callers, so no separate copy ends up in RAM.
   __attribute__((always_inline)) int32_t ScaleToOutput(int o, int32_t bipolar) const {
-    const int64_t amplitude = static_cast<int64_t>(LevelOf(o)) * ONE_OCTAVE;
+    const int64_t amplitude = AmplitudeOf(o);
     int32_t v;
-    if (UnipolarOf(o)) {
+    if (OutUnipolar(o)) {
       // -2^31..2^31-1 -> 0..2^32-1 -> 0..+level
       const uint32_t u = static_cast<uint32_t>(bipolar) ^ 0x80000000u;
       v = static_cast<int32_t>((static_cast<int64_t>(u) * amplitude) >> 32);
@@ -263,7 +269,7 @@ private:
   // SYNC: CV shifts the phase, 5V = one full cycle of each LFO.
   static constexpr int kPhaseOffsetVolts = 5;
   static uint32_t SyncPhaseOffset(int32_t cv) {
-    const int64_t offset = (static_cast<int64_t>(cv) << 32) / (kPhaseOffsetVolts * ONE_OCTAVE);
+    const int64_t offset = static_cast<int64_t>(cv) * 4294967296LL / (kPhaseOffsetVolts * ONE_OCTAVE);
     return static_cast<uint32_t>(offset); // wraps around the cycle
   }
 
@@ -273,7 +279,7 @@ private:
 
   void Tick();
   void ComputeSyncCore(int grid, int32_t cv_raw);
-  void DeriveOutputs();
+  void DeriveOutputs(bool jump);
   void SetDefaults();
   void DrawMainPage() const;
   void DrawSetupPage() const;
@@ -335,6 +341,22 @@ static const char * const kOctopusSourceNames[octopus::SRC_COUNT] = {
 };
 
 // --- ISR helpers (in flash, see header comment) ------------------------------
+
+// Unipolar-only hardware (no negative range) is always unipolar.
+FLASHMEM __attribute__((noinline)) bool AppOctopus::OutUnipolar(int o) const {
+  return UnipolarOf(o) || HEMISPHERE_MIN_CV >= 0;
+}
+
+// Peak output value (1536 per volt) of an output: its level, limited to what
+// the hardware can do (O.R.N.8: +-10V; other T4.1 boards e.g. -3..+6V), so the
+// waveform is scaled down instead of being clipped.
+FLASHMEM __attribute__((noinline)) int32_t AppOctopus::AmplitudeOf(int o) const {
+  int32_t amplitude = LevelOf(o) * ONE_OCTAVE;
+  const int32_t limit = OutUnipolar(o) ? HEMISPHERE_MAX_CV
+                                       : min(static_cast<int32_t>(HEMISPHERE_MAX_CV), static_cast<int32_t>(-HEMISPHERE_MIN_CV));
+  if (amplitude > limit) amplitude = limit;
+  return amplitude > 0 ? amplitude : 1;
+}
 
 FLASHMEM __attribute__((noinline)) void AppOctopus::Tick() {
   // --- rate CV and hold
@@ -399,17 +421,21 @@ FLASHMEM __attribute__((noinline)) void AppOctopus::Tick() {
   engine_.Process();
 
   // --- outputs
+  // jumps of the LFO values must not look like zero crossings (Trig source)
+  bool jump = reset || (was_holding_ && !holding_);
+  was_holding_ = holding_;
   const int mode = mode_;
   if (mode != active_mode_) {
     active_mode_ = mode;
     glide_ = kGlideTicks;
+    jump = true;
   }
   if (mode == kModeFree) {
     for (int o = 0; o < kNumOutputs; ++o) core_[o] = engine_.Bipolar(SlotOf(o));
   } else if (!holding_) {
     ComputeSyncCore(mode - 1, cv_raw);
   }
-  DeriveOutputs();
+  DeriveOutputs(jump);
   if (glide_) --glide_;
 }
 
@@ -422,8 +448,9 @@ FLASHMEM __attribute__((noinline)) void AppOctopus::ComputeSyncCore(int grid, in
 }
 
 // Each output's source (expander functions). The neighbour is the next faster
-// output (H uses G); Rnd uses this LFO as msb plus the next three outputs.
-FLASHMEM __attribute__((noinline)) void AppOctopus::DeriveOutputs() {
+// output (H uses G). Rnd uses four neighbouring outputs starting at this one
+// (E..H for F, G, H); the slowest of them is the msb.
+FLASHMEM __attribute__((noinline)) void AppOctopus::DeriveOutputs(bool jump) {
   for (int o = 0; o < kNumOutputs; ++o) {
     const int nb = (o < kNumOutputs - 1) ? o + 1 : o - 1;
     const int32_t x = core_[o];
@@ -431,16 +458,16 @@ FLASHMEM __attribute__((noinline)) void AppOctopus::DeriveOutputs() {
       case octopus::SRC_RECT: SetOutput(o, octopus::Rectify(x)); break;
       case octopus::SRC_MIN:  SetOutput(o, octopus::MinOf(x, core_[nb])); break;
       case octopus::SRC_MAX:  SetOutput(o, octopus::MaxOf(x, core_[nb])); break;
-      case octopus::SRC_RANDOM:
-        SetOutput(o, octopus::Random4(x >= 0,
-                                      core_[(o + 1) % kNumOutputs] >= 0,
-                                      core_[(o + 2) % kNumOutputs] >= 0,
-                                      core_[(o + 3) % kNumOutputs] >= 0));
+      case octopus::SRC_RANDOM: {
+        const int b = (o <= kNumOutputs - 4) ? o : kNumOutputs - 4;
+        SetOutput(o, octopus::Random4(core_[b] >= 0, core_[b + 1] >= 0,
+                                      core_[b + 2] >= 0, core_[b + 3] >= 0));
         break;
+      }
       case octopus::SRC_TRIG:
         // gate at the output level, 0V otherwise (no glide, no polarity)
-        if (octopus::CascadeTrigger(prev_core_[o], x, core_[nb])) trig_ticks_[o] = kTrigTicks;
-        out_values_[o] = trig_ticks_[o] ? LevelOf(o) * ONE_OCTAVE : 0;
+        if (!jump && octopus::CascadeTrigger(prev_core_[o], x, core_[nb])) trig_ticks_[o] = kTrigTicks;
+        out_values_[o] = trig_ticks_[o] ? AmplitudeOf(o) : 0;
         if (trig_ticks_[o]) --trig_ticks_[o];
         break;
       default: SetOutput(o, x); break;
@@ -473,6 +500,7 @@ FLASHMEM void AppOctopus::Start() {
   reset_request_ = false;
   holding_ = false;
   cv_holding_ = false;
+  was_holding_ = false;
   int_clock_running_ = false;
   clock_primed_ = false;
   active_mode_ = kModeFree;
@@ -628,7 +656,7 @@ FLASHMEM void AppOctopus::Loop() { }
 
 FLASHMEM void AppOctopus::GetIOConfig(OC::IOConfig &ioconfig) const {
   static const char * const kNames[kNumOutputs] = {
-    "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8"
+    "LFO A", "LFO B", "LFO C", "LFO D", "LFO E", "LFO F", "LFO G", "LFO H"
   };
   for (int ch = 0; ch < DAC_CHANNEL_COUNT && ch < kNumOutputs; ++ch) {
     ioconfig.outputs[ch].set(kNames[ch], OC::OUTPUT_MODE_PITCH);
@@ -820,7 +848,7 @@ FLASHMEM void AppOctopus::DrawBars() const {
   for (int o = 0; o < kNumOutputs; ++o) {
     const int x = o * kBarPitch + (kBarPitch - kBarWidth) / 2;
     const bool outline = editing_ && o == marked_ && blink_phase && Customized(o);
-    const int amplitude = LevelOf(o) * ONE_OCTAVE;
+    const int amplitude = AmplitudeOf(o);
     const int h = (out_values_[o] * kBarHalfHeight) / amplitude;
     if (h > 0) {
       if (outline) gfxFrame(x, kBarCenterY - h, kBarWidth, h);
@@ -1162,6 +1190,9 @@ FLASHMEM void AppOctopus::HandleButtonEvent(const UI::Event &event) {
 FLASHMEM void AppOctopus::HandleEncoderEvent(const UI::Event &event) {
   const bool left = (OC::CONTROL_ENCODER_L == event.control);
   const int dir = (event.value > 0) ? 1 : (event.value < 0 ? -1 : 0);
+
+  // turning with A held (mode, or by accident) must not reset on A's release
+  if (event.mask & OC::CONTROL_BUTTON_A) OC::ui.SetButtonIgnoreMask();
 
   if (clock_setup_) {
     if (left) ClockSetup_instance.OnLeftEncoderMove(event.value);

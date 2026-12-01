@@ -14,4 +14,5 @@ pio run -e T41
 pio run -e T41_audio
 pio run -e T41_MTP
 
-ls -la o_C-phazerville-*.hex
+# newest image (older/dirty builds may still be lying around)
+ls -t o_C-phazerville-*.hex | head -1
