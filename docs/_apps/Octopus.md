@@ -58,16 +58,16 @@ Select an output with the right encoder and press it. While editing, the bar bli
 |       | Left Encoder                          | Right Encoder                       |
 | ----- | ------------------------------------- | ----------------------------------- |
 | TURN  | Parameter: Speed, Source, Level, CV Amt | Value                             |
-| PRESS | Parameter back to `Std` (default)     | Done                                |
+| PRESS | Parameter back to the default         | Done                                |
 
 | Parameter | Meaning |
 | --------- | ------- |
 | `Speed`   | FREE: run at the speed of another output (A–H). The output keeps its own phase and drift, so it slowly moves against the original. SYNC: any division of any grid, /512 … x4. |
 | `Source`  | `LFO`: the triangle. `Rect`: full-wave rectified (twice the rate). `Min` / `Max`: lower / higher of this and the next faster output. `Trig`: cascaded triggers – a pulse whenever this LFO rises through zero while the next faster one is positive. `Rnd`: 4-bit stepped voltage from the signs of four neighbouring outputs, starting at this one (E–H for F, G and H), like an R-2R ladder. |
-| `Level`   | Output level, 1–10 V peak, or `Std`. On hardware with a smaller range (e.g. -3…+6 V) the waveform is scaled down to fit instead of being clipped. |
-| `CV Amt`  | How much the rate CV affects this output (-100 … +100 %), or `Std`. |
+| `Level`   | Output level, 1–10 V peak. On hardware with a smaller range (e.g. -3…+6 V) the waveform is scaled down to fit instead of being clipped. |
+| `CV Amt`  | How much the rate CV affects this output (-100 … +100 %). |
 
-Turning a value back to the default makes it `Std` again, so it follows the defaults page. While a value differs from its default, the header shows the default (e.g. `Std 13s`).
+A white dot before a value marks the default; such a value follows the defaults page. Turning a value back to the default makes it follow the defaults again. While a value differs from its default, the header shows the default with a dot.
 
 ### I/O
 

@@ -39,8 +39,8 @@
  *
  * Editing an output (the bar blinks while it differs from the defaults):
  *   Left encoder:          parameter: Speed, Source, Level, CV amount
- *   Right encoder:         value (choosing the default value makes it "Std" again);
- *                          while it differs, the header shows the default ("Std 13s")
+ *   Right encoder:         value; a dot before it marks the default. While it
+ *                          differs, the header shows the default with a dot.
  *   Left encoder push:     parameter back to Std
  *   Right encoder push:    done
  *   Speed: FREE = the speed of another output (own phase and drift stay),
@@ -318,6 +318,14 @@ FLASHMEM static char *OctopusAppendUint(char *p, int v, int min_digits) {
 FLASHMEM static char *OctopusAppendStr(char *p, const char *s) {
   while (*s) *p++ = *s++;
   return p;
+}
+
+// Small round dot (4x4) left of a text at (x, y): marks a default value.
+FLASHMEM static void OctopusDrawDefaultDot(int text_x, int text_y) {
+  const int x = text_x - 6;
+  const int y = text_y + 2;
+  gfxRect(x, y + 1, 4, 2);
+  gfxRect(x + 1, y, 2, 4);
 }
 
 // "+100%" / "-35%"
@@ -736,15 +744,14 @@ FLASHMEM void AppOctopus::ResetOutputParam(int o, int param) {
   }
 }
 
-// Value text of an output parameter, "Std" prefix while it follows the default.
+// Value text of an output parameter (the default is marked with a dot when drawn).
 FLASHMEM int AppOctopus::FormatOutputParam(char *buf, int o, int param) const {
   const OutputSettings &s = out_[o];
   char *p = buf;
   switch (param) {
     case PARAM_SPEED:
-      if (ParamIsStd(o, param)) p = OctopusAppendStr(p, "Std ");
       if (mode_ == kModeFree) {
-        // own speed: "Std 13s"; another output's speed: its letter, "A 1m34s"
+        // own speed: "13s"; another output's speed: its letter, "A 1m34s"
         const int src = (s.speed >= 0) ? s.speed : o;
         if (s.speed >= 0) { *p++ = static_cast<char>('A' + src); *p++ = ' '; }
         p += FormatRate(p, octopus::Engine::Frequency(SlotOf(src), rate_ * kPitchPerRateStep + cv_value_));
@@ -753,20 +760,16 @@ FLASHMEM int AppOctopus::FormatOutputParam(char *buf, int o, int param) const {
       }
       break;
     case PARAM_SOURCE:
-      if (!s.source) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendStr(p, kOctopusSourceNames[s.source]);
       break;
     case PARAM_LEVEL:
-      if (!s.level) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendUint(p, LevelOf(o), 1);
       *p++ = 'V';
       break;
     case PARAM_POLARITY:
-      if (!s.polarity) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendStr(p, UnipolarOf(o) ? "Uni" : "Bi");
       break;
     case PARAM_CV:
-      if (s.cv_amount == kStd) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendPercent(p, CvAmountOf(o));
       break;
     default: break;
@@ -788,10 +791,10 @@ FLASHMEM bool AppOctopus::ParamIsStd(int o, int param) const {
   }
 }
 
-// "Std " + the default value of a parameter (shown in the header while the
+// The default value of a parameter (shown with a dot in the header while the
 // edited value differs from it). Returns the length.
 FLASHMEM int AppOctopus::FormatDefaultParam(char *buf, int o, int param) const {
-  char *p = OctopusAppendStr(buf, "Std ");
+  char *p = buf;
   switch (param) {
     case PARAM_SPEED:
       if (mode_ == kModeFree) {
@@ -843,7 +846,7 @@ FLASHMEM void AppOctopus::DrawOverlay() const {
   char buf[16];
   int len;
   if (overlay_output_ >= 0) {
-    // "C Polarity" / "Std Uni"
+    // "C Polarity" / "Uni" (dot = default)
     char *p = buf;
     *p++ = static_cast<char>('A' + overlay_output_);
     *p++ = ' ';
@@ -855,7 +858,9 @@ FLASHMEM void AppOctopus::DrawOverlay() const {
     gfxPrint(18, 24, kOctopusSetupLabels[overlay_item_]);
     len = FormatSetting(buf, overlay_item_, *this);
   }
-  gfxPrint(110 - 6 * len, 33, buf);
+  const int x = 110 - 6 * len;
+  gfxPrint(x, 33, buf);
+  if (overlay_output_ >= 0 && ParamIsStd(overlay_output_, PARAM_POLARITY)) OctopusDrawDefaultDot(x, 33);
 }
 
 FLASHMEM void AppOctopus::DrawScreensaver() const {
@@ -864,19 +869,23 @@ FLASHMEM void AppOctopus::DrawScreensaver() const {
 
 FLASHMEM void AppOctopus::DrawMainPage() const {
   gfxHeader("Octopus");
-  // header right: HOLD, the default value of the edited parameter if it
-  // differs from it ("Std 13s", at most 9 chars, x >= 74), or the mode
+  // header right: HOLD, the default value of the edited parameter with a dot
+  // if the value differs from it ("• 13s", at most 6 chars + dot, x >= 86),
+  // or the mode
   char buf[16];
   const char *label = kOctopusModeNames[mode_];
+  bool show_default = false;
   if (holding_) {
     label = "HOLD";
   } else if (editing_ && !ParamIsStd(marked_, edit_param_)) {
     FormatDefaultParam(buf, marked_, edit_param_);
     label = buf;
+    show_default = true;
   }
   int len = 0;
   while (label[len]) ++len;
   gfxPrint(128 - 6 * len, 1, label);
+  if (show_default) OctopusDrawDefaultDot(128 - 6 * len, 1);
   DrawClockState();
   DrawBars();
   if (editing_) DrawEditInfo();
@@ -971,7 +980,9 @@ FLASHMEM void AppOctopus::DrawEditInfo() const {
   *p = '\0';
   gfxPrint(1, 55, buf);
   const int len = FormatOutputParam(buf, marked_, edit_param_);
-  gfxPrint(128 - 6 * len, 55, buf);
+  const int x = 128 - 6 * len;
+  gfxPrint(x, 55, buf);
+  if (ParamIsStd(marked_, edit_param_)) OctopusDrawDefaultDot(x, 55);
 }
 
 // Formats the value of a setup item into buf; returns the length.
