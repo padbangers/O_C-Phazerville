@@ -73,7 +73,7 @@
     <li><b>Rate-CV, Hold und Reset:</b> CV steuert die Rate (FREE) oder die Phase (SYNC). Negative CV hält alle LFOs an.</li>
   </ul>
   <div class="meta">
-    Firmware-Datei: <span class="k">o_C-phazerville-v2.0.3_T41-1e358e67.hex</span><br>
+    Firmware-Datei: <span class="k">o_C-phazerville-v2.0.3_T41-c918c08d.hex</span><br>
     Version: 1.0 beta · Stand: 1. Dezember 2026 · padbangers.com<br>
     Grundlage: Phazerville Suite v2.0.3 (github.com/djphazer/O_C-Phazerville), überwiegend MIT-Lizenz mit GPLv3-Anteilen<br>
     Hardware: O.R.N.8 (Teensy 4.1, 8 CV-Ein- und 8 CV-Ausgänge, ±10 V)
@@ -104,7 +104,7 @@
   <li>Verbinde das O.R.N.8 per USB mit dem Computer.</li>
   <li>Öffne auf dem Modul die App <b>Setup / About</b>.</li>
   <li>Drehe den <b>linken Encoder</b>, bis „Reflash“ angezeigt wird, und <b>drücke</b> ihn. Das Modul wechselt in den Flash-Modus.</li>
-  <li>Öffne den Teensy Loader und ziehe die Datei <span class="k">o_C-phazerville-v2.0.3_T41-1e358e67.hex</span> auf sein Fenster (oder <i>File → Open HEX File</i>). Unten im Fenster erscheint der Dateiname, und <b>Program</b> wird aktiv.</li>
+  <li>Öffne den Teensy Loader und ziehe die Datei <span class="k">o_C-phazerville-v2.0.3_T41-c918c08d.hex</span> auf sein Fenster (oder <i>File → Open HEX File</i>). Unten im Fenster erscheint der Dateiname, und <b>Program</b> wird aktiv.</li>
   <li>Klicke auf <b>Program</b>. Ein Fortschrittsbalken läuft kurz durch.</li>
   <li>Klicke auf <b>Reboot</b>. Das Modul startet mit der neuen Firmware.</li>
 </ol>
@@ -234,8 +234,8 @@
   <li><b>Rechten Encoder drehen:</b> Ausgang auswählen. Ein Pfeil zeigt die Auswahl.</li>
   <li><b>Rechten Encoder drücken</b> (innerhalb von 4 s): Bearbeitung starten. Unten steht nun Ausgang und Parameter, z. B. <span class="k">C Speed</span>, rechts der Wert.</li>
   <li><b>Linken Encoder drehen:</b> Parameter wählen: <b>Speed → Source → Level → CV Amt</b>.</li>
-  <li><b>Rechten Encoder drehen:</b> Wert ändern. Die Änderung wirkt sofort. Steht der Wert auf dem Standard, zeigt er „Std“ (z. B. <span class="k">Std 13s</span>). Weicht er ab, steht der Standardwert oben rechts in der Kopfzeile.</li>
-  <li><b>Linken Encoder drücken:</b> Der gewählte Parameter geht zurück auf <b>Std</b>.</li>
+  <li><b>Rechten Encoder drehen:</b> Wert ändern. Die Änderung wirkt sofort. Ein <b>weißer Punkt</b> vor dem Wert bedeutet: Das ist der Standard. Weicht der Wert ab, steht der Standardwert mit Punkt oben rechts in der Kopfzeile.</li>
+  <li><b>Linken Encoder drücken:</b> Der gewählte Parameter geht zurück auf den <b>Standard</b>.</li>
   <li><b>Rechten Encoder drücken:</b> fertig.</li>
 </ol>
 
@@ -244,7 +244,7 @@
   <rect x="0" y="0" width="392" height="196" rx="8" fill="#0b0b0b"/>
   <g transform="translate(4,2)" fill="#dff3ff" font-family="Menlo, monospace" font-size="22" letter-spacing="1.6">
     <text x="3" y="25">Octopus</text>
-    <text x="258" y="25">Std 13s</text>
+    <circle cx="317" cy="15" r="6"/><text x="330" y="25">13s</text>
     <rect x="0" y="30" width="384" height="3"/>
     <line x1="0" y1="94" x2="384" y2="94" stroke="#dff3ff" stroke-width="2" stroke-dasharray="3 6"/>
     <rect x="9"   y="70"  width="30" height="24"/>
@@ -260,7 +260,7 @@
     <text x="240" y="187">A 1m34s</text>
   </g>
 </svg>
-<figcaption><b>Ausgang C wird bearbeitet.</b> Er läuft mit der Geschwindigkeit von A. Oben rechts steht sein Standardwert (<b>Std 13s</b>), solange er davon abweicht. Sein Balken blinkt dann langsam zwischen gefüllt und Umriss. Der Pfeil darunter markiert die Auswahl.</figcaption>
+<figcaption><b>Ausgang C wird bearbeitet.</b> Er läuft mit der Geschwindigkeit von A. Oben rechts steht mit einem weißen Punkt sein Standardwert (<b>● 13s</b>), solange er davon abweicht. Sein Balken blinkt dann langsam zwischen gefüllt und Umriss. Der Pfeil darunter markiert die Auswahl.</figcaption>
 </figure>
 
 <h3>Die Parameter</h3>
@@ -268,11 +268,11 @@
   <tr><th style="width:15%">Parameter</th><th>Bedeutung</th></tr>
   <tr><td><b>Speed</b></td><td><b>FREE:</b> Der Ausgang läuft mit der Geschwindigkeit eines anderen Ausgangs (A–H). Er behält seine eigene Phase und eigene Drift, ist also keine Kopie. Mit Drift wandert er langsam gegen das Original.<br><b>SYNC:</b> jede Teilung aus allen Rastern: /512, /256, /128, /64, /48, /32, /24, /16, /13, /12, /11, /8, /7, /6, /5, /4, /3, /2, 1, ×3/2, ×2, ×3, ×4.<br>Beide Einstellungen werden getrennt gespeichert und gelten jeweils nur in ihrem Modus.</td></tr>
   <tr><td><b>Source</b></td><td>Was der Ausgang ausgibt: LFO, Rect, Min, Max, Trig oder Rnd (Kapitel 6)</td></tr>
-  <tr><td><b>Level</b></td><td>Spitzenpegel 1–10 V oder Std</td></tr>
-  <tr><td><b>CV Amt</b></td><td>Wie stark die Rate-CV auf diesen Ausgang wirkt: −100 … +100 % oder Std</td></tr>
+  <tr><td><b>Level</b></td><td>Spitzenpegel 1–10 V</td></tr>
+  <tr><td><b>CV Amt</b></td><td>Wie stark die Rate-CV auf diesen Ausgang wirkt: −100 … +100 %</td></tr>
   <tr><td><b>Polarität</b></td><td>Liegt auf der Taste <span class="key">Y</span>: Ist ein Ausgang ausgewählt, schaltet <span class="key">Y</span> ihn zwischen bipolar (±Pegel) und unipolar (0 … +Pegel) um.</td></tr>
 </table>
-<div class="box"><b>Std = Standardwert.</b> Solange ein Parameter auf Std steht, folgt er der Defaults-Seite. Drehst du einen Wert auf den Standardwert zurück, steht er automatisch wieder auf Std. Weicht ein Ausgang in irgendeinem Parameter ab, bekommt er einen <b>Punkt</b> unter seinem Balken.</div>
+<div class="box"><b>● = Standard.</b> Solange ein Parameter auf dem Standard steht (weißer Punkt vor dem Wert), folgt er der Defaults-Seite. Drehst du einen Wert auf den Standardwert zurück, folgt er automatisch wieder dem Standard. Weicht ein Ausgang in irgendeinem Parameter ab, bekommt er einen <b>Punkt unter seinem Balken</b>.</div>
 
 <!-- ============ 6 QUELLEN ============ -->
 <h2>6. Die Quellen (Expander-Funktionen)</h2>
@@ -353,7 +353,7 @@
 <!-- ============ 9 DEFAULTS ============ -->
 <h2>9. Die Defaults-Seite</h2>
 <p><span class="key">X</span> + <span class="key">Y</span> öffnet die Seite <b>Octopus Defaults</b>. Der linke Encoder wählt die Zeile, der rechte ändert den Wert. Ein rechter Klick oder <span class="key">X</span> + <span class="key">Y</span> schließt sie. Unten wird die aktuelle CV live in Volt angezeigt.</p>
-<p>Diese Werte gelten für alle Ausgänge, deren Parameter auf <b>Std</b> stehen.</p>
+<p>Diese Werte gelten für alle Ausgänge, deren Parameter auf dem Standard stehen (weißer Punkt beim Bearbeiten).</p>
 <table class="keep">
   <tr><th style="width:18%">Zeile</th><th style="width:16%">Standard</th><th>Bedeutung</th></tr>
   <tr><td><b>CV In</b></td><td>CV1</td><td>Eingang der Rate-CV: Off, CV1–CV8</td></tr>
@@ -415,8 +415,8 @@
 <table>
   <tr><th style="width:36%">Bedienung</th><th>Funktion</th></tr>
   <tr><td>Links drehen</td><td>Parameter: Speed → Source → Level → CV Amt</td></tr>
-  <tr><td>Rechts drehen</td><td>Wert (auf den Standardwert gedreht = Std; sonst steht der Standard oben rechts)</td></tr>
-  <tr><td>Links drücken</td><td>Parameter auf Std</td></tr>
+  <tr><td>Rechts drehen</td><td>Wert (● = Standard; abweichend: Standard oben rechts)</td></tr>
+  <tr><td>Links drücken</td><td>Parameter auf Standard</td></tr>
   <tr><td>Rechts drücken</td><td>Fertig</td></tr>
   <tr><td><span class="key">Y</span></td><td>Polarität dieses Ausgangs</td></tr>
 </table>
