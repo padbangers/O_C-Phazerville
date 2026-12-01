@@ -67,7 +67,7 @@ Select an output with the right encoder and press it. While editing, the bar bli
 | `Level`   | Output level, 1–10 V peak, or `Std`. On hardware with a smaller range (e.g. -3…+6 V) the waveform is scaled down to fit instead of being clipped. |
 | `CV Amt`  | How much the rate CV affects this output (-100 … +100 %), or `Std`. |
 
-Turning a value back to the default makes it `Std` again, so it follows the defaults page.
+Turning a value back to the default makes it `Std` again, so it follows the defaults page. While a value differs from its default, the header shows the default (e.g. `Std 13s`).
 
 ### I/O
 

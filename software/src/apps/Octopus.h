@@ -39,7 +39,8 @@
  *
  * Editing an output (the bar blinks while it differs from the defaults):
  *   Left encoder:          parameter: Speed, Source, Level, CV amount
- *   Right encoder:         value (choosing the default value makes it "Std" again)
+ *   Right encoder:         value (choosing the default value makes it "Std" again);
+ *                          while it differs, the header shows the default ("Std 13s")
  *   Left encoder push:     parameter back to Std
  *   Right encoder push:    done
  *   Speed: FREE = the speed of another output (own phase and drift stay),
@@ -295,6 +296,8 @@ private:
   void ChangeOutputParam(int o, int param, int direction);
   void ResetOutputParam(int o, int param);
   int FormatOutputParam(char *buf, int o, int param) const;
+  bool ParamIsStd(int o, int param) const;
+  int FormatDefaultParam(char *buf, int o, int param) const;
   static int FormatRate(char *buf, float hz);
   static int FormatRatio(char *buf, octopus::Ratio r);
   static int FormatSetting(char *buf, int item, const AppOctopus &app);
@@ -739,17 +742,18 @@ FLASHMEM int AppOctopus::FormatOutputParam(char *buf, int o, int param) const {
   char *p = buf;
   switch (param) {
     case PARAM_SPEED:
+      if (ParamIsStd(o, param)) p = OctopusAppendStr(p, "Std ");
       if (mode_ == kModeFree) {
-        // letter of the output whose speed is used, plus that speed
+        // own speed: "Std 13s"; another output's speed: its letter, "A 1m34s"
         const int src = (s.speed >= 0) ? s.speed : o;
-        *p++ = static_cast<char>('A' + src);
-        *p++ = ' ';
+        if (s.speed >= 0) { *p++ = static_cast<char>('A' + src); *p++ = ' '; }
         p += FormatRate(p, octopus::Engine::Frequency(SlotOf(src), rate_ * kPitchPerRateStep + cv_value_));
       } else {
         p += FormatRatio(p, RatioOf(o, mode_ - 1));
       }
       break;
     case PARAM_SOURCE:
+      if (!s.source) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendStr(p, kOctopusSourceNames[s.source]);
       break;
     case PARAM_LEVEL:
@@ -765,6 +769,41 @@ FLASHMEM int AppOctopus::FormatOutputParam(char *buf, int o, int param) const {
       if (s.cv_amount == kStd) p = OctopusAppendStr(p, "Std ");
       p = OctopusAppendPercent(p, CvAmountOf(o));
       break;
+    default: break;
+  }
+  *p = '\0';
+  return static_cast<int>(p - buf);
+}
+
+// Parameter follows the default (speed: for the current mode).
+FLASHMEM bool AppOctopus::ParamIsStd(int o, int param) const {
+  const OutputSettings &s = out_[o];
+  switch (param) {
+    case PARAM_SPEED:    return (mode_ == kModeFree) ? (s.speed < 0) : (s.division < 0);
+    case PARAM_SOURCE:   return s.source == 0;
+    case PARAM_LEVEL:    return s.level == 0;
+    case PARAM_POLARITY: return s.polarity == 0;
+    case PARAM_CV:       return s.cv_amount == kStd;
+    default:             return true;
+  }
+}
+
+// "Std " + the default value of a parameter (shown in the header while the
+// edited value differs from it). Returns the length.
+FLASHMEM int AppOctopus::FormatDefaultParam(char *buf, int o, int param) const {
+  char *p = OctopusAppendStr(buf, "Std ");
+  switch (param) {
+    case PARAM_SPEED:
+      if (mode_ == kModeFree) {
+        p += FormatRate(p, octopus::Engine::Frequency(SlotOf(o), rate_ * kPitchPerRateStep + cv_value_));
+      } else {
+        p += FormatRatio(p, octopus::kGrids[mode_ - 1][SlotOf(o)]);
+      }
+      break;
+    case PARAM_SOURCE:   p = OctopusAppendStr(p, kOctopusSourceNames[0]); break;
+    case PARAM_LEVEL:    p = OctopusAppendUint(p, level_, 1); *p++ = 'V'; break;
+    case PARAM_POLARITY: p = OctopusAppendStr(p, unipolar_ ? "Uni" : "Bi"); break;
+    case PARAM_CV:       p = OctopusAppendPercent(p, cv_atten_); break;
     default: break;
   }
   *p = '\0';
@@ -825,7 +864,16 @@ FLASHMEM void AppOctopus::DrawScreensaver() const {
 
 FLASHMEM void AppOctopus::DrawMainPage() const {
   gfxHeader("Octopus");
-  const char *label = holding_ ? "HOLD" : kOctopusModeNames[mode_];
+  // header right: HOLD, the default value of the edited parameter if it
+  // differs from it ("Std 13s", at most 9 chars, x >= 74), or the mode
+  char buf[16];
+  const char *label = kOctopusModeNames[mode_];
+  if (holding_) {
+    label = "HOLD";
+  } else if (editing_ && !ParamIsStd(marked_, edit_param_)) {
+    FormatDefaultParam(buf, marked_, edit_param_);
+    label = buf;
+  }
   int len = 0;
   while (label[len]) ++len;
   gfxPrint(128 - 6 * len, 1, label);
