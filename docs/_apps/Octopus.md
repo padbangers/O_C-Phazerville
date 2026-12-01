@@ -40,6 +40,7 @@ In the SYNC modes all LFOs are derived from one shared beat position, so they ne
 | --------------- | ------------------------------------------------------------------------ |
 | A               | Reset (FREE: restart all LFOs, SYNC: the next clock pulse becomes the downbeat; the LFOs wait at the start until then) |
 | B               | Hold on/off (latching)                                                   |
+| X               | FREE ↔ last used SYNC grid; while editing an output: all its values back to the defaults |
 | Y               | Polarity of the selected output, or the default for all outputs if none is selected |
 | Z               | Internal clock: Stop → Arm → Start                                       |
 | A + right enc   | Mode: FREE / BIN / ODD / TRI / BARS                                      |
@@ -58,7 +59,7 @@ Select an output with the right encoder and press it. While editing, the bar bli
 |       | Left Encoder                          | Right Encoder                       |
 | ----- | ------------------------------------- | ----------------------------------- |
 | TURN  | Parameter: Speed, Source, Level, CV Amt | Value                             |
-| PRESS | Parameter back to the default         | Done                                |
+| PRESS | Parameter back to the default (X: all parameters of this output) | Done |
 
 | Parameter | Meaning |
 | --------- | ------- |

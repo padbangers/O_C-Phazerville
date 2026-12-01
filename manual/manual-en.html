@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Padbangers Octopus – Manual</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; background: #ecebe6; }
+  :root { --bg:#ecebe6; --bg-2:#e3e1da; --panel:#f4f3ef; --edge:#c4c2ba; --edge-dark:#a6a49c; --display:#161616; --display-2:#232323; --text:#2a2a28; --text-dim:#5f6061; --cyan:#1ec8e6; --cyan-dim:#15a6c0; --orange:#ff7a00; --red:#e30613; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html { background: var(--bg); }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9.6pt; line-height: 1.42; color: var(--text); margin: 0; background: var(--bg); }
+  h1 { font-size: 26pt; margin: 0 0 4pt; letter-spacing: -0.5pt; }
+  h2 { font-size: 15pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 2pt solid var(--red); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+  h4 { font-size: 10pt; margin: 8pt 0 2pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+  li { margin-bottom: 2pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 9pt; break-inside: auto; }
+  th, td { border: 0.6pt solid var(--edge); background: var(--panel); padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  th { background: var(--bg-2); font-weight: 600; }
+  tr { break-inside: avoid; }
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: flex-start; }
+  .brandband { background: linear-gradient(var(--display-2), var(--display)); border-bottom: 2pt solid #000; border-radius: 6pt; padding: 18pt 20pt; margin: 6mm 0 26pt; }
+  .brandband img { width: 72%; display: block; }
+  .cover h1 { font-size: 30pt; }
+  .cover h1 .ver { color: var(--orange); }
+  .cover .sub { font-size: 13pt; color: var(--text-dim); margin-bottom: 18pt; }
+  .cover .meta { font-size: 9.5pt; color: var(--text-dim); margin-top: 20pt; border-left: 3pt solid var(--cyan); padding-left: 8pt; }
+  .box { border: 1pt solid var(--edge); border-left: 3pt solid var(--cyan); border-radius: 4pt; padding: 6pt 8pt; margin: 6pt 0 8pt; background: var(--panel); break-inside: avoid; }
+  .warn { border-color: var(--red); background: #f7d9dc; }
+  .tip { border-color: var(--orange); border-left-color: var(--orange); background: #f6efe4; }
+  .pb { break-before: page; }
+  .toc li { margin-bottom: 1pt; }
+  code, .k { font-family: "SF Mono", Menlo, monospace; font-size: 8.8pt; background: var(--bg-2); padding: 0 2pt; border-radius: 2pt; }
+  .key { display: inline-block; min-width: 13pt; text-align: center; font-weight: 700; font-size: 8.6pt; padding: 0 3pt; border: 0.8pt solid var(--edge-dark); border-radius: 3pt; background: #fbfaf7; }
+  .small { font-size: 8.5pt; color: var(--text-dim); }
+  figure.fig { margin: 6pt 0 10pt; padding: 6pt 6pt 4pt; background: #fbfaf7; border: 0.8pt solid var(--edge); border-radius: 5pt; break-inside: avoid; }
+  figure.fig svg { display: block; }
+  figure.fig figcaption { font-size: 8.6pt; color: var(--text-dim); margin-top: 3pt; }
+  figure.fig figcaption b { color: var(--text); }
+  figure.side { display: flex; gap: 9pt; align-items: center; }
+  figure.side svg { flex: 0 0 88mm; width: 88mm; height: auto; }
+  figure.side figcaption { margin-top: 0; }
+  .cols { display: flex; gap: 10pt; }
+  .cols > div { flex: 1; }
+  .qref table { break-inside: avoid; font-size: 8.6pt; margin: 2pt 0 5pt; }
+  .qref th, .qref td { padding: 2pt 5pt; }
+  .qref h3 { margin: 6pt 0 3pt; }
+  table.keep { break-inside: avoid; }
+  .qref h3 { margin-top: 8pt; }
+  .figrow { display: flex; gap: 8pt; }
+  .figrow figure { flex: 1; margin: 6pt 0 10pt; }
+  .new { display: inline-block; background: var(--orange); color: #fff; font-size: 7.5pt; font-weight: 700; padding: 0 4pt; border-radius: 3pt; vertical-align: 1pt; }
+  .outs { display: flex; gap: 3pt; margin: 4pt 0 6pt; }
+  .outs div { flex: 1; text-align: center; border: 0.8pt solid var(--edge); background: var(--panel); border-radius: 3pt; padding: 3pt 0; font-size: 8.5pt; }
+  .outs div b { display: block; font-size: 11pt; }
+  td.c { text-align: center; }
+  .k2 { width: 34%; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<section class="cover">
+  <div class="brandband"><img src="padbangers-logo.png" alt="Padbangers"></div>
+  <h1>Octopus <span class="ver">1.0 beta</span></h1>
+  <div class="sub">Manual for the Octopus app for the Phazerville firmware on the O.R.N.8</div>
+  <p><b>Octopus</b> is a full-screen app for Ornament &amp; Crime with a Teensy 4.1 (O.R.N.8). It generates <b>eight triangle LFOs on one shared rate</b>, modelled on banks of free-running analog LFOs:</p>
+  <ul>
+    <li><b>FREE:</b> eight free-running LFOs across many octaves, at irregular, non-integer spacings. Their combined pattern practically never repeats. A slow <b>drift</b> imitates the component tolerances of analog oscillators.</li>
+    <li><b>SYNC:</b> the same eight LFOs, clocked by the internal Phazerville clock or a trigger input, at fixed divisions and without drift. Four grids: BIN, ODD, TRI and BARS.</li>
+    <li><b>Every output on its own:</b> its own speed, level, polarity and CV amount.</li>
+    <li><b>Expander sources:</b> rectified, min/max, cascaded triggers and 4-bit random steps. Eight LFOs become many different modulation signals.</li>
+    <li><b>Rate CV, hold and reset:</b> CV controls the rate (FREE) or the phase (SYNC). Negative CV stops all LFOs.</li>
+  </ul>
+  <div class="meta">
+    Firmware file: <span class="k">o_C-phazerville-v2.0.3_T41-&lt;build&gt;.hex</span> (Octopus build, &lt;build&gt; = build ID)<br>
+    Version: 1.0 beta · Date: December 1, 2026 · padbangers.com<br>
+    Based on: Phazerville Suite v2.0.3 (github.com/djphazer/O_C-Phazerville), mostly MIT licensed with GPLv3 parts<br>
+    Hardware: O.R.N.8 (Teensy 4.1, 8 CV inputs and 8 CV outputs, ±10 V)
+  </div>
+
+  <h3 style="margin-top:22pt">Contents</h3>
+  <ol class="toc">
+    <li>Installation</li>
+    <li>Outputs and display</li>
+    <li>Basic operation</li>
+    <li>The modes: FREE and SYNC</li>
+    <li>Editing an output</li>
+    <li>The sources (expander functions)</li>
+    <li>Rate CV, hold and drift</li>
+    <li>Clock, reset and sync</li>
+    <li>The defaults page</li>
+    <li>Saving</li>
+    <li>Patch ideas</li>
+    <li>Quick reference</li>
+  </ol>
+</section>
+
+<!-- ============ 1 INSTALLATION ============ -->
+<h2 class="pb">1. Installation</h2>
+<p>Octopus is part of a customized Phazerville firmware. Like any Phazerville update, it is installed with PJRC's <b>Teensy Loader</b> (pjrc.com/teensy/loader.html). The module can stay in the rack; a USB connection to your computer is all you need.</p>
+<div class="box warn"><b>Back up first:</b> save your presets and settings with the <b>Backup / Restore</b> app. Flashing can overwrite stored settings.</div>
+<ol>
+  <li>Connect the O.R.N.8 to your computer via USB.</li>
+  <li>Open the <b>Setup / About</b> app on the module.</li>
+  <li>Turn the <b>left encoder</b> until “Reflash” appears, then <b>press</b> it. The module enters flash mode.</li>
+  <li>Open the Teensy Loader and drag the Octopus firmware <span class="k">o_C-phazerville-v2.0.3_T41-&lt;build&gt;.hex</span> onto its window (or use <i>File → Open HEX File</i>). The file name appears at the bottom of the window, and <b>Program</b> becomes active.</li>
+  <li>Click <b>Program</b>. A progress bar runs briefly.</li>
+  <li>Click <b>Reboot</b>. The module starts with the new firmware.</li>
+</ol>
+<div class="box"><b>Program stays grey?</b> Either no file is loaded or the module is not in flash mode. Drag the file onto the window again and check that “Reflash” was confirmed.</div>
+<p><b>Opening Octopus:</b> hold <span class="key">Z</span> or <span class="key">A</span> and press the right encoder. In the app menu, select <b>Octopus</b> with the right encoder and confirm with a short press.</p>
+<p><b>Back to the original firmware:</b> install the official release <span class="k">o_C-phazerville-v2.0.3_T41-…hex</span> the same way. A copy is kept as <span class="k">o_C-phazerville-v2.0.3_T41-7024f9d8.hex</span> in the project folder.</p>
+<div class="box tip"><b>With or without audio:</b> the O.R.N.8 firmware contains three slots. Octopus is in both main slots, with and without the audio applets, so it is always in the app menu, whichever mode the module starts in.</div>
+
+<!-- ============ 2 OUTPUTS AND DISPLAY ============ -->
+<h2>2. Outputs and display</h2>
+<p>The eight outputs <b>A–H</b> run from the <b>slowest (A)</b> to the <b>fastest (H)</b> LFO. The display shows them in the same order as bars, left to right. In the firmware's I/O view they are named <b>LFO A</b> to <b>LFO H</b>.</p>
+<div class="outs">
+  <div><b>A</b>~94 s</div><div><b>B</b>36 s</div><div><b>C</b>13 s</div><div><b>D</b>5.0 s</div><div><b>E</b>1.9 s</div><div><b>F</b>1.4 Hz</div><div><b>G</b>3.9 Hz</div><div><b>H</b>10 Hz</div>
+</div>
+<p class="small">FREE mode at rate 0. Across the rate range the values reach from 160 Hz (H) to about 25 minutes per cycle (A). With CV they go even further.</p>
+
+<figure class="fig side">
+<svg viewBox="0 0 392 196" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="392" height="196" rx="8" fill="#0b0b0b"/>
+  <g transform="translate(4,2)" fill="#dff3ff" font-family="Menlo, monospace" font-size="22" letter-spacing="1.6">
+    <text x="3" y="25">Octopus</text>
+    <text x="312" y="25">FREE</text>
+    <rect x="0" y="30" width="384" height="3"/>
+    <line x1="0" y1="94" x2="384" y2="94" stroke="#dff3ff" stroke-width="2" stroke-dasharray="3 6"/>
+    <rect x="9"   y="70"  width="30" height="24"/>
+    <rect x="57"  y="97"  width="30" height="30"/>
+    <rect x="105" y="45"  width="30" height="49"/>
+    <rect x="153" y="97"  width="30" height="51"/>
+    <rect x="201" y="58"  width="30" height="36"/>
+    <rect x="249" y="40"  width="30" height="54"/>
+    <rect x="297" y="97"  width="30" height="18"/>
+    <rect x="345" y="77"  width="30" height="17"/>
+    <rect x="114" y="156" width="6" height="6"/>
+    <text x="3" y="187">1m34s</text>
+    <rect x="141" y="162" width="102" height="30"/>
+    <text x="147" y="187" fill="#0b0b0b">Drift</text>
+    <text x="276" y="187">10.0Hz</text>
+  </g>
+</svg>
+<figcaption><b>Main page in FREE mode.</b> Top: mode (or HOLD). Middle: the eight outputs A–H as bars around the zero line. Bottom left: cycle time of the slowest LFO; right: frequency of the fastest; middle: “Drift” (highlighted = on). The dot under bar C shows that this output differs from the defaults. The bars show the actual voltages; unipolar outputs only grow upwards. A metronome in the top middle means the internal clock is running (pause symbol = “Arm”).</figcaption>
+</figure>
+
+<!-- ============ 3 BASIC OPERATION ============ -->
+<h2 class="pb">3. Basic operation</h2>
+<h3>Encoders</h3>
+<table>
+  <tr><th style="width:16%"></th><th>Left encoder</th><th>Right encoder</th></tr>
+  <tr><td><b>Turn</b></td><td>Rate (FREE only), in 1/16-octave steps across ±4 octaves</td><td>Select an output: an arrow appears under its bar and disappears after 4 s</td></tr>
+  <tr><td><b>Press</b></td><td>Drift on/off (FREE only)</td><td>Edit the selected output (chapter 5)</td></tr>
+</table>
+<p>Holding an encoder pressed while turning it changes values in steps of ten. This is a Phazerville firmware feature. The click is suppressed in that case, so the drift does not toggle by accident.</p>
+
+<h3>Buttons</h3>
+<table>
+  <tr><th class="k2">Button / combination</th><th>Function</th></tr>
+  <tr><td><span class="key">A</span></td><td><b>Reset.</b> FREE: all LFOs restart. SYNC: the next clock pulse becomes the downbeat; until then the LFOs wait at the start.</td></tr>
+  <tr><td><span class="key">B</span></td><td><b>Hold</b> on/off (latching). All outputs stop; the header shows HOLD.</td></tr>
+  <tr><td><span class="key">X</span></td><td><b>FREE ↔ SYNC:</b> switches between FREE and the last used SYNC grid. While editing an output: <b>all values of that output</b> back to the defaults.</td></tr>
+  <tr><td><span class="key">Y</span></td><td><b>Polarity</b> bipolar/unipolar: of the selected output, or the default for all outputs if none is selected.</td></tr>
+  <tr><td><span class="key">Z</span></td><td><b>Internal clock:</b> Stop → Arm → Start (as in Quadrants)</td></tr>
+  <tr><td><span class="key">A</span> + right encoder</td><td><b>Mode:</b> FREE → BIN → ODD → TRI → BARS</td></tr>
+  <tr><td><span class="key">X</span> + left encoder</td><td>Default <b>drift</b> amount</td></tr>
+  <tr><td><span class="key">X</span> + right encoder</td><td>Default <b>CV amount</b> (attenuverter)</td></tr>
+  <tr><td><span class="key">Y</span> + left encoder</td><td>Default <b>output level</b></td></tr>
+  <tr><td><span class="key">X</span> + <span class="key">Y</span></td><td>Open/close the <b>defaults page</b> (chapter 9)</td></tr>
+  <tr><td><span class="key">A</span> + <span class="key">B</span></td><td><b>Clock setup</b> of the internal clock (BPM, swing …). <span class="key">A</span> or <span class="key">B</span> closes it.</td></tr>
+</table>
+<p>For the combinations with <span class="key">X</span> and <span class="key">Y</span>, a box shows the new value for about a second.</p>
+<div class="box"><b>A has two jobs:</b> on its own, <span class="key">A</span> triggers a reset when released. If you turned an encoder while holding <span class="key">A</span>, the reset on release is suppressed.</div>
+
+<h3>Global Phazerville combinations</h3>
+<table>
+  <tr><th class="k2">Combination</th><th>Function</th></tr>
+  <tr><td>Hold <span class="key">Z</span> or <span class="key">A</span> + press the right encoder</td><td>App menu (long-press the right encoder there = save everything)</td></tr>
+  <tr><td>Hold <span class="key">Z</span> or <span class="key">A</span> + press the left encoder</td><td>Firmware I/O settings</td></tr>
+  <tr><td><span class="key">Z</span> + <span class="key">A</span></td><td>Screensaver</td></tr>
+</table>
+<div class="box warn"><b>Caution:</b> <span class="key">A</span> + a right-encoder <i>click</i> opens the app menu. Release <span class="key">A</span> after changing the mode before you click the right encoder.</div>
+
+<!-- ============ 4 MODES ============ -->
+<h2>4. The modes: FREE and SYNC</h2>
+<p>Choose the mode with <span class="key">A</span> + right encoder; <span class="key">X</span> jumps straight between FREE and the last used SYNC grid. The mode is shown in the top right of the display. When switching, the outputs glide to their new values in about 20 ms instead of jumping.</p>
+
+<h3>FREE</h3>
+<p>The eight LFOs run freely. They are spaced about 1.4 octaves apart, but irregularly (factor 2.6 to 2.8) and never at integer ratios, so they practically never line up the same way again. The left encoder moves all of them together. With drift (chapter 7), each LFO wanders slightly around its nominal speed.</p>
+
+<h3>SYNC: BIN, ODD, TRI, BARS</h3>
+<p>All LFOs follow the clock at fixed divisions per beat. They are calculated from one shared beat position, so they cannot drift apart and they meet on common downbeats. There is no drift in these modes.</p>
+<table>
+  <tr><th style="width:12%">Grid</th><th class="c">A</th><th class="c">B</th><th class="c">C</th><th class="c">D</th><th class="c">E</th><th class="c">F</th><th class="c">G</th><th class="c">H</th></tr>
+  <tr><td><b>BIN</b></td><td class="c">/32</td><td class="c">/16</td><td class="c">/8</td><td class="c">/4</td><td class="c">/2</td><td class="c">1</td><td class="c">×2</td><td class="c">×4</td></tr>
+  <tr><td><b>ODD</b></td><td class="c">/16</td><td class="c">/13</td><td class="c">/11</td><td class="c">/7</td><td class="c">/5</td><td class="c">/3</td><td class="c">1</td><td class="c">×2</td></tr>
+  <tr><td><b>TRI</b></td><td class="c">/48</td><td class="c">/24</td><td class="c">/12</td><td class="c">/6</td><td class="c">/3</td><td class="c">1</td><td class="c">×3/2</td><td class="c">×3</td></tr>
+  <tr><td><b>BARS</b></td><td class="c">128 b.</td><td class="c">64 b.</td><td class="c">32 b.</td><td class="c">16 b.</td><td class="c">8 b.</td><td class="c">4 b.</td><td class="c">2 b.</td><td class="c">1 b.</td></tr>
+</table>
+<p class="small">“/16” = one LFO cycle lasts 16 beats, “×2” = two cycles per beat, “b.” = bars in 4/4. ODD is polymetric and only lines up completely again after a very long time.</p>
+
+<figure class="fig side">
+<svg viewBox="0 0 392 196" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="392" height="196" rx="8" fill="#0b0b0b"/>
+  <g transform="translate(4,2)" fill="#dff3ff" font-family="Menlo, monospace" font-size="22" letter-spacing="1.6">
+    <text x="3" y="25">Octopus</text>
+    <text x="330" y="25">BIN</text>
+    <g transform="translate(180,4)"><polygon points="6,0 15,0 21,21 0,21" fill="none" stroke="#dff3ff" stroke-width="3"/><line x1="10" y1="18" x2="17" y2="4" stroke="#dff3ff" stroke-width="3"/></g>
+    <rect x="0" y="30" width="384" height="3"/>
+    <line x1="0" y1="94" x2="384" y2="94" stroke="#dff3ff" stroke-width="2" stroke-dasharray="3 6"/>
+    <rect x="9"   y="97"  width="30" height="52"/>
+    <rect x="57"  y="97"  width="30" height="40"/>
+    <rect x="105" y="97"  width="30" height="16"/>
+    <rect x="153" y="57"  width="30" height="37"/>
+    <rect x="201" y="40"  width="30" height="54"/>
+    <rect x="249" y="97"  width="30" height="30"/>
+    <rect x="297" y="70"  width="30" height="24"/>
+    <rect x="345" y="97"  width="30" height="45"/>
+    <text x="3" y="187">120bpm</text>
+    <text x="150" y="187">INT</text>
+    <circle cx="222" cy="179" r="11" fill="none" stroke="#dff3ff" stroke-width="3"/><rect x="221" y="171" width="3" height="9"/><rect x="221" y="178" width="7" height="3"/>
+    <text x="330" y="187">/32</text>
+  </g>
+</svg>
+<figcaption><b>Main page in SYNC mode (BIN, internal clock running).</b> Bottom left: tempo; middle: the clock source with a clock symbol that flashes on every pulse; right: the slowest division (output A). Without a clock the left side shows “--bpm”.</figcaption>
+</figure>
+
+<!-- ============ 5 EDITING AN OUTPUT ============ -->
+<h2>5. Editing an output</h2>
+<p>Each of the eight outputs can differ from the defaults: its own speed, source, level, CV amount and polarity.</p>
+<ol>
+  <li><b>Turn the right encoder:</b> select an output. An arrow marks the selection.</li>
+  <li><b>Press the right encoder</b> (within 4 s): start editing. The bottom line now shows the output and parameter, e.g. <span class="k">C Speed</span>, with the value on the right.</li>
+  <li><b>Turn the left encoder:</b> choose the parameter: <b>Speed → Source → Level → CV Amt</b>.</li>
+  <li><b>Turn the right encoder:</b> change the value. It takes effect immediately. A <b>white dot</b> before the value means: this is the default. If the value differs, the default value is shown with a dot in the top right of the header.</li>
+  <li><b>Press the left encoder:</b> the selected parameter goes back to its <b>default</b>. <span class="key">X</span> resets <b>all</b> values of this output to the defaults.</li>
+  <li><b>Press the right encoder:</b> done.</li>
+</ol>
+
+<figure class="fig side">
+<svg viewBox="0 0 392 196" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="392" height="196" rx="8" fill="#0b0b0b"/>
+  <g transform="translate(4,2)" fill="#dff3ff" font-family="Menlo, monospace" font-size="22" letter-spacing="1.6">
+    <text x="3" y="25">Octopus</text>
+    <circle cx="317" cy="15" r="6"/><text x="330" y="25">13s</text>
+    <rect x="0" y="30" width="384" height="3"/>
+    <line x1="0" y1="94" x2="384" y2="94" stroke="#dff3ff" stroke-width="2" stroke-dasharray="3 6"/>
+    <rect x="9"   y="70"  width="30" height="24"/>
+    <rect x="57"  y="97"  width="30" height="30"/>
+    <rect x="106.5" y="46.5" width="27" height="46" fill="none" stroke="#dff3ff" stroke-width="3"/>
+    <rect x="153" y="97"  width="30" height="51"/>
+    <rect x="201" y="58"  width="30" height="36"/>
+    <rect x="249" y="40"  width="30" height="54"/>
+    <rect x="297" y="97"  width="30" height="18"/>
+    <rect x="345" y="77"  width="30" height="17"/>
+    <rect x="117" y="153" width="3" height="3"/><rect x="114" y="156" width="9" height="3"/><rect x="111" y="159" width="15" height="3"/>
+    <text x="3" y="187">C Speed</text>
+    <text x="240" y="187">A 1m34s</text>
+  </g>
+</svg>
+<figcaption><b>Output C is being edited.</b> It runs at the speed of A. The top right shows its default value with a white dot (<b>● 13s</b>) as long as it differs from it. Its bar then slowly blinks between filled and outline. The arrow below marks the selection.</figcaption>
+</figure>
+
+<h3>The parameters</h3>
+<table class="keep">
+  <tr><th style="width:15%">Parameter</th><th>Meaning</th></tr>
+  <tr><td><b>Speed</b></td><td><b>FREE:</b> the output runs at the speed of another output (A–H). It keeps its own phase and its own drift, so it is not a copy. With drift it slowly moves against the original.<br><b>SYNC:</b> any division from all grids: /512, /256, /128, /64, /48, /32, /24, /16, /13, /12, /11, /8, /7, /6, /5, /4, /3, /2, 1, ×3/2, ×2, ×3, ×4.<br>Both settings are stored separately and only apply in their own mode.</td></tr>
+  <tr><td><b>Source</b></td><td>What the output sends: LFO, Rect, Min, Max, Trig or Rnd (chapter 6)</td></tr>
+  <tr><td><b>Level</b></td><td>Peak level 1–10 V</td></tr>
+  <tr><td><b>CV Amt</b></td><td>How strongly the rate CV affects this output: −100 … +100 %</td></tr>
+  <tr><td><b>Polarity</b></td><td>On the <span class="key">Y</span> button: with an output selected, <span class="key">Y</span> switches it between bipolar (±level) and unipolar (0 … +level).</td></tr>
+</table>
+<div class="box"><b>● = default.</b> As long as a parameter is at its default (white dot before the value), it follows the defaults page. Turning a value back to the default makes it follow the defaults again. An output that differs in any parameter gets a <b>dot under its bar</b>.</div>
+
+<!-- ============ 6 SOURCES ============ -->
+<h2>6. The sources (expander functions)</h2>
+<p>Instead of the plain triangle, each output can send a signal derived from it. The “neighbour” is always the next faster output; for H it is G.</p>
+<table class="keep">
+  <tr><th style="width:12%">Source</th><th>Signal</th></tr>
+  <tr><td><b>LFO</b></td><td>The triangle itself (default)</td></tr>
+  <tr><td><b>Rect</b></td><td>Full-wave rectified: twice the rate, peaks pointing up, like a “bouncing ball”</td></tr>
+  <tr><td><b>Min</b></td><td>The lower value of this LFO and its neighbour</td></tr>
+  <tr><td><b>Max</b></td><td>The higher value of this LFO and its neighbour</td></tr>
+  <tr><td><b>Trig</b></td><td><b>Cascaded triggers:</b> a 5 ms pulse at the output level whenever this LFO rises through zero while its neighbour is positive. This gives irregular but related rhythms without any randomness. On average about every second cycle fires.</td></tr>
+  <tr><td><b>Rnd</b></td><td><b>4-bit random steps:</b> the signs of four neighbouring LFOs form 16 voltage steps, like an R-2R ladder. The slowest of the four is the most significant bit, so the voltage mostly moves in small steps. A–E use themselves and the next three faster outputs; F, G and H use E–H.</td></tr>
+</table>
+<div class="box tip"><b>Tip:</b> Trig on a slow output (e.g. C) gives rare, irregular accents. Trig on a fast output gives dense, bumpy rhythms. In SYNC mode the triggers always land on the grid.</div>
+<p class="small">The LFO values jump on a mode change, a reset and when hold is released. Triggers are suppressed at that moment so that no false trigger occurs.</p>
+
+<!-- ============ 7 CV, HOLD, DRIFT ============ -->
+<h2>7. Rate CV, hold and drift</h2>
+<h3>Rate CV</h3>
+<p>By default the rate CV is on <b>CV1</b>. On the defaults page you can choose another input or turn it off.</p>
+<ul>
+  <li><b>FREE:</b> 1 V = 1 octave, exponential. Encoder and CV together cover −10 to +5 octaves, so LFO H reaches up to 320 Hz and LFO A can take more than 26 hours per cycle.</li>
+  <li><b>SYNC:</b> the CV shifts the <b>phase</b> of all LFOs. <b>5 V equal one full cycle</b> of each LFO. All of them stay in tempo.</li>
+</ul>
+<p>The <b>CV amount</b> (attenuverter, −100 … +100 %) scales the CV; negative values invert it. Set the default with <span class="key">X</span> + right encoder, and per output with “CV Amt”.</p>
+
+<h3>Hold</h3>
+<p>When the attenuated CV falls below the <b>Hold below</b> threshold (default −4.0 V), all LFOs stop and hold their voltage. The header then shows HOLD. They continue as soon as the CV rises 50 mV above the threshold, so nothing flickers at the edge.</p>
+<p>The <span class="key">B</span> button also stops all LFOs manually (latching).</p>
+<ul>
+  <li><b>FREE:</b> the LFOs continue exactly where they stopped.</li>
+  <li><b>SYNC:</b> the clock keeps counting during hold. After release, the LFOs are immediately back on the grid.</li>
+</ul>
+<div class="box tip"><b>Self-patching:</b> if you patch an Octopus output into the CV input, Octopus modulates its own rate. If that output falls below the hold threshold, it freezes itself and stays in HOLD. To release it, lower the threshold (e.g. to −4.5 V) or set hold to Off.</div>
+
+<h3>Drift</h3>
+<p>Drift (FREE only) gives each LFO a small fixed detune and also lets it wander slowly at random, with a time constant of about 20 s. At 100 % the deviation is at most ±7 %, and the order of the LFOs never changes. Default: 25 %.</p>
+<ul>
+  <li><b>Press the left encoder:</b> drift on/off. The amount is kept.</li>
+  <li><b><span class="key">X</span> + left encoder:</b> amount 0–100 %.</li>
+</ul>
+
+<h3>Level and polarity</h3>
+<p>The default is <b>±5 V bipolar</b>.</p>
+<ul>
+  <li><b><span class="key">Y</span> + left encoder:</b> default level 1–10 V.</li>
+  <li><b><span class="key">Y</span> with nothing selected:</b> default polarity for all outputs.</li>
+  <li><b>Unipolar:</b> from 0 V to +level, for VCAs, filter envelopes and similar destinations.</li>
+</ul>
+<p class="small">The O.R.N.8 can output ±10 V. On Phazerville hardware with a smaller range (e.g. −3 … +6 V), Octopus scales the waveform down to fit instead of clipping it.</p>
+
+<!-- ============ 8 CLOCK ============ -->
+<h2>8. Clock, reset and sync</h2>
+<h3>Internal clock (INT, default)</h3>
+<p>Octopus uses the internal Phazerville clock, the same one as Quadrants and Calibr8or.</p>
+<ul>
+  <li><span class="key">Z</span> steps through Stop → Arm → Start. In “Arm” it waits for a pulse on TR1.</li>
+  <li><span class="key">A</span> + <span class="key">B</span> opens the clock setup with tempo, tap tempo (press the tempo value four times), swing and external sync.</li>
+  <li>Every clock start counts as the downbeat: all LFOs start together.</li>
+</ul>
+<div class="box"><b>Note:</b> while the internal clock is running, it syncs to pulses on TR1 if that is enabled in the clock setup (<span class="k">Sync=</span>). The tempo of the internal clock belongs to the Phazerville firmware and is not saved by Octopus.</div>
+
+<h3>External clock (TR1–TR4)</h3>
+<p>On the defaults page, set <b>Clock</b> to TR1–TR4 and <b>PPQN</b> to match your clock: 1, 2, 4, 8, 12 or 24 pulses per beat. Example: a clock in 16th notes needs PPQN 4.</p>
+<ul>
+  <li><b>Tempo tracking:</b> Octopus measures the pulse intervals and moves the LFOs evenly across pairs of pulses. This keeps <b>swung clocks</b> (alternating long and short pulses) smooth, and on every second pulse the LFOs are exactly on the grid again.</li>
+  <li><b>Clock stops:</b> the LFOs run until just before the next beat and wait there.</li>
+  <li><b>Pause:</b> after a longer pause, Octopus keeps the previous tempo. A real, large tempo change is picked up after one pulse.</li>
+</ul>
+
+<h3>Reset</h3>
+<p>The reset input (default <b>TR2</b>) and the <span class="key">A</span> button reset to the downbeat:</p>
+<ul>
+  <li>If the reset arrives <b>up to 2 ms after</b> a clock pulse, that pulse counts as the downbeat. There is no jump.</li>
+  <li>If the reset arrives <b>in the middle of a beat</b>, the LFOs wait at the start. The <b>next</b> clock pulse becomes the downbeat.</li>
+</ul>
+
+<!-- ============ 9 DEFAULTS ============ -->
+<h2>9. The defaults page</h2>
+<p><span class="key">X</span> + <span class="key">Y</span> opens the <b>Octopus Defaults</b> page. The left encoder selects the row, the right encoder changes the value. A right-encoder click or <span class="key">X</span> + <span class="key">Y</span> closes it. The current CV is shown live in volts at the bottom.</p>
+<p>These values apply to all outputs whose parameters are at their default (white dot while editing).</p>
+<table class="keep">
+  <tr><th style="width:18%">Row</th><th style="width:16%">Default</th><th>Meaning</th></tr>
+  <tr><td><b>CV In</b></td><td>CV1</td><td>Rate CV input: Off, CV1–CV8</td></tr>
+  <tr><td><b>CV Atten</b></td><td>+100 %</td><td>Default CV amount, −100 … +100 %</td></tr>
+  <tr><td><b>Hold below</b></td><td>−4.0 V</td><td>Hold threshold: Off, −0.5 … −6.0 V in 0.5 V steps</td></tr>
+  <tr><td><b>Drift</b></td><td>25 %</td><td>Drift amount, 0–100 %</td></tr>
+  <tr><td><b>Clock</b></td><td>INT</td><td>SYNC clock: INT or TR1–TR4</td></tr>
+  <tr><td><b>PPQN</b></td><td>1</td><td>Pulses per beat of an external clock: 1, 2, 4, 8, 12, 24. Not used with INT, shown as “(INT)”</td></tr>
+  <tr><td><b>Reset</b></td><td>TR2</td><td>Reset input: Off, TR1–TR4</td></tr>
+  <tr><td><b>Level</b></td><td>5 V</td><td>Default output level, 1–10 V</td></tr>
+</table>
+<p class="small">The default polarity is not on this page but on the <span class="key">Y</span> button, with no output selected.</p>
+
+<!-- ============ 10 SAVING ============ -->
+<h2>10. Saving</h2>
+<p>Like the other Phazerville apps, Octopus saves through the app menu:</p>
+<ol>
+  <li>Hold <span class="key">Z</span> or <span class="key">A</span> and press the right encoder. The app menu opens.</li>
+  <li>Select <b>Octopus</b> and <b>long-press</b> the right encoder. A save message appears, then you are back in Octopus.</li>
+</ol>
+<p>A short press only switches apps without saving. Saved are: all defaults, the mode, the last SYNC grid that <span class="key">X</span> switches to, the clock settings, the drift state and all per-output settings. <b>Not</b> saved are hold (<span class="key">B</span> button) and the tempo of the internal clock.</p>
+<div class="box"><b>Updating from an older Octopus version:</b> if the storage format has changed, Octopus starts once with its defaults. Other apps are never affected.</div>
+
+<!-- ============ 11 PATCH IDEAS ============ -->
+<h2>11. Patch ideas</h2>
+<h3>Living pads (FREE)</h3>
+<p>Send the slow outputs A–C to the filter cutoff, wavefolder and panning of a pad, and D and E to effect parameters such as reverb size or delay feedback. Leave the drift on. The movement practically never repeats, yet stays related. Switch destinations that only accept positive voltages to unipolar with <span class="key">Y</span>.</p>
+
+<h3>Clocked modulation (SYNC)</h3>
+<p>Select BIN and start the internal clock with <span class="key">Z</span>. F (1 per beat) and G (×2) are good for tempo-synced filter wobbles, A–C for developments over 8 to 32 beats. <span class="key">A</span> resets everything to the next downbeat, for example at the start of a new section.</p>
+
+<h3>Rhythms from LFOs</h3>
+<p>Set two or three outputs to <b>Trig</b> and send them to envelopes or drum modules. In FREE mode you get bumpy, slowly changing rhythms; in SYNC mode they land on the grid. Use “Speed” to put two trigger outputs on the same speed so their patterns sound related.</p>
+
+<h3>Slow randomness for melodies</h3>
+<p>Set an output to <b>Rnd</b>, level 1 V, unipolar, and send it through a quantizer to the pitch of an oscillator. The 16 steps mostly move in small intervals. The rate sets how often the note changes.</p>
+
+<h3>Track &amp; hold via CV</h3>
+<p>Send a gate through an offset module into the CV input so that it switches between 0 V and −5 V. At −5 V hold kicks in and all eight outputs freeze at once. In SYNC mode they continue on the grid right after.</p>
+
+<h3>Phase shifting in the groove (SYNC)</h3>
+<p>A slow LFO from another module on CV1 shifts the phase of all Octopus LFOs in SYNC mode. They stay in tempo, but their peaks slowly drift against the beat. “CV Amt” sets per output how much it moves along; at 0 % an output stays locked to the grid.</p>
+
+<!-- ============ 12 QUICK REFERENCE ============ -->
+<h2 class="pb">12. Quick reference</h2>
+<div class="qref">
+<div class="cols"><div>
+<h3>Main page</h3>
+<table>
+  <tr><th style="width:40%">Control</th><th>Function</th></tr>
+  <tr><td>Turn left</td><td>Rate (FREE only)</td></tr>
+  <tr><td>Press left</td><td>Drift on/off (FREE only)</td></tr>
+  <tr><td>Turn right</td><td>Select output (arrow, 4 s)</td></tr>
+  <tr><td>Press right</td><td>Edit the selected output</td></tr>
+  <tr><td><span class="key">A</span> + turn right</td><td>Mode: FREE / BIN / ODD / TRI / BARS</td></tr>
+</table>
+</div><div>
+<h3>Editing an output</h3>
+<table>
+  <tr><th style="width:36%">Control</th><th>Function</th></tr>
+  <tr><td>Turn left</td><td>Parameter: Speed → Source → Level → CV Amt</td></tr>
+  <tr><td>Turn right</td><td>Value (● = default; differing: default shown top right)</td></tr>
+  <tr><td>Press left</td><td>Parameter to default</td></tr>
+  <tr><td><span class="key">X</span></td><td>All values of the output to default</td></tr>
+  <tr><td>Press right</td><td>Done</td></tr>
+  <tr><td><span class="key">Y</span></td><td>Polarity of this output</td></tr>
+</table>
+</div></div>
+<h3>Buttons</h3>
+<table>
+  <tr><th class="k2">Button / combination</th><th>Function</th></tr>
+  <tr><td><span class="key">A</span></td><td>Reset</td></tr>
+  <tr><td><span class="key">B</span></td><td>Hold on/off</td></tr>
+  <tr><td><span class="key">X</span></td><td>FREE ↔ last SYNC grid</td></tr>
+  <tr><td><span class="key">Y</span></td><td>Polarity (selection or default)</td></tr>
+  <tr><td><span class="key">Z</span></td><td>Internal clock: Stop → Arm → Start</td></tr>
+  <tr><td><span class="key">X</span> + turn left / right</td><td>Default drift / default CV amount</td></tr>
+  <tr><td><span class="key">Y</span> + turn left</td><td>Default level</td></tr>
+  <tr><td><span class="key">X</span> + <span class="key">Y</span></td><td>Defaults page</td></tr>
+  <tr><td><span class="key">A</span> + <span class="key">B</span></td><td>Clock setup</td></tr>
+  <tr><td>Hold <span class="key">Z</span>/<span class="key">A</span> + press right</td><td>App menu (long-press right there = save)</td></tr>
+</table>
+<h3>Sources</h3>
+<table>
+  <tr><th style="width:12%">LFO</th><th style="width:12%">Rect</th><th style="width:16%">Min / Max</th><th>Trig</th><th>Rnd</th></tr>
+  <tr><td>Triangle</td><td>rectified, twice the rate</td><td>with the faster neighbour</td><td>5 ms pulse: rising zero crossing, neighbour positive</td><td>16 steps from 4 signs</td></tr>
+</table>
+<h3>I/O</h3>
+<table>
+  <tr><th style="width:12%"></th><th>Function</th></tr>
+  <tr><td><b>CV</b></td><td>Rate CV (default CV1): FREE 1 V/oct, SYNC phase 5 V = 1 cycle; below “Hold below” (−4 V): hold</td></tr>
+  <tr><td><b>TR</b></td><td>Clock (with TR1–TR4) and reset (default TR2)</td></tr>
+  <tr><td><b>OUT</b></td><td>A–H: slowest to fastest LFO, ±5 V bipolar</td></tr>
+</table>
+</div>
+
+<p class="small" style="margin-top:14pt">Octopus is an app for the Phazerville Suite (djphazer and contributors), which builds on Hemisphere Suite (Jason Justian) and the original Ornament &amp; Crime firmware (Patrick Dowling, mxmxmx, Tim Churches). The code is mostly MIT licensed, some parts are GPLv3. This version is a private, unofficial extension and is provided without warranty.</p>
+
+</body>
+</html>

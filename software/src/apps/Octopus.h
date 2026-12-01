@@ -55,6 +55,8 @@
  *   A:                     reset (FREE: restart all LFOs, SYNC: back to the downbeat)
  *   B:                     hold on/off (latching, like the negative-CV hold)
  *   X + left / right enc:  default drift amount / CV attenuverter
+ *   X:                     FREE <-> last used SYNC grid; while editing an
+ *                          output: all its values back to the defaults
  *   Y:                     polarity (bipolar/unipolar) of the selected output,
  *                          or the default for all when none is selected
  *   Y + left encoder:      default output level
@@ -188,6 +190,7 @@ private:
   int drift_ = kDefaultDrift;
   bool drift_enabled_ = true;
   int mode_ = kModeFree;
+  int last_sync_mode_ = 1;   // X toggles FREE <-> this grid (1 = BIN)
   int clock_src_ = 0;
   int ppqn_ = kDefaultPpqn;
   int reset_src_ = kDefaultReset;
@@ -497,6 +500,7 @@ FLASHMEM void AppOctopus::SetDefaults() {
   drift_ = kDefaultDrift;
   drift_enabled_ = true;
   mode_ = kModeFree;
+  last_sync_mode_ = 1;
   clock_src_ = 0;
   ppqn_ = kDefaultPpqn;
   reset_src_ = kDefaultReset;
@@ -549,7 +553,8 @@ FLASHMEM void AppOctopus::Init() {
 //  8 mode (0 = FREE)  9 clock (0 = INT)  10 ppqn (0 = default)
 //  11 reset (0 = default TR2, 1 = Off, 2..5 = TR1..TR4)
 //  12 level in V (0 = default 5V)   13 polarity (0 = bipolar, 1 = unipolar)
-//  14-15 reserved
+//  14 last SYNC grid for the X button (0 = default BIN, else mode 1..4)
+//  15 reserved
 //  16-55 per output A..H, 5 bytes each:
 //        speed (0 = own, n = output n-1), division (0 = own, n = kDivisions[n-1]),
 //        level (0 = Std), polarity (0 = Std, 1 = bi, 2 = uni),
@@ -572,7 +577,8 @@ FLASHMEM size_t AppOctopus::SaveAppData(util::StreamBufferWriter &stream_buffer)
   stream_buffer.Write(static_cast<uint8_t>(reset_src_ == 0 ? 1 : reset_src_ + 1));
   stream_buffer.Write(static_cast<uint8_t>(level_));
   stream_buffer.Write(static_cast<uint8_t>(unipolar_ ? 1 : 0));
-  for (int i = 0; i < 2; ++i) stream_buffer.Write(zero);
+  stream_buffer.Write(static_cast<uint8_t>(last_sync_mode_));
+  stream_buffer.Write(zero);
   for (int o = 0; o < kNumOutputs; ++o) {
     const OutputSettings &s = out_[o];
     stream_buffer.Write(static_cast<uint8_t>(s.speed + 1));
@@ -605,7 +611,9 @@ FLASHMEM size_t AppOctopus::RestoreAppData(util::StreamBufferReader &stream_buff
   stream_buffer.Read(reset);
   stream_buffer.Read(level);
   stream_buffer.Read(polarity);
-  for (int i = 0; i < 2; ++i) stream_buffer.Read(skip);
+  uint8_t last_sync = 0;
+  stream_buffer.Read(last_sync);
+  stream_buffer.Read(skip);
   for (int o = 0; o < kNumOutputs; ++o) {
     for (int b = 0; b < 5; ++b) stream_buffer.Read(outs[o][b]);
   }
@@ -633,6 +641,7 @@ FLASHMEM size_t AppOctopus::RestoreAppData(util::StreamBufferReader &stream_buff
   else reset_src_ = constrain(static_cast<int>(reset) - 1, 0, kTrigInputs);
   level_ = (level == 0) ? kDefaultLevel : constrain(static_cast<int>(level), kLevelMin, kLevelMax);
   unipolar_ = (polarity == 1);
+  last_sync_mode_ = (last_sync >= 1 && last_sync < kModeCount) ? last_sync : 1;
 
   for (int o = 0; o < kNumOutputs; ++o) {
     OutputSettings &s = out_[o];
@@ -1230,8 +1239,21 @@ FLASHMEM void AppOctopus::HandleButtonEvent(const UI::Event &event) {
     if (OC::CONTROL_BUTTON_R == event.control) {        // done
       editing_ = false;
       marked_ = -1;
-    } else if (OC::CONTROL_BUTTON_L == event.control) { // parameter back to Std
+    } else if (OC::CONTROL_BUTTON_L == event.control) { // parameter back to the default
       ResetOutputParam(marked_, edit_param_);
+    } else if (OC::CONTROL_BUTTON_X == event.control) { // whole output back to the defaults
+      out_[marked_] = OutputSettings();
+    }
+    return;
+  }
+
+  // X: FREE <-> last used SYNC grid
+  if (OC::CONTROL_BUTTON_X == event.control) {
+    if (mode_ == kModeFree) {
+      mode_ = last_sync_mode_;
+    } else {
+      last_sync_mode_ = mode_;
+      mode_ = kModeFree;
     }
     return;
   }
@@ -1262,6 +1284,7 @@ FLASHMEM void AppOctopus::HandleEncoderEvent(const UI::Event &event) {
   // X + left / right encoder: default drift amount / CV attenuverter
   if (event.mask & OC::CONTROL_BUTTON_X) {
     QuickEdit(left ? SETUP_DRIFT : SETUP_CV_ATTEN, event.value);
+    OC::ui.SetButtonIgnoreMask(); // X's release must not switch the mode
     return;
   }
   // Y + left encoder: default output level (Y + right encoder: free).
@@ -1288,6 +1311,7 @@ FLASHMEM void AppOctopus::HandleEncoderEvent(const UI::Event &event) {
   // The release of A must not trigger a reset.
   if (!left && (event.mask & OC::CONTROL_BUTTON_A)) {
     mode_ = constrain(mode_ + dir, 0, kModeCount - 1);
+    if (mode_ != kModeFree) last_sync_mode_ = mode_;
     OC::ui.SetButtonIgnoreMask();
     return;
   }

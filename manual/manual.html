@@ -44,7 +44,9 @@
   figure.side figcaption { margin-top: 0; }
   .cols { display: flex; gap: 10pt; }
   .cols > div { flex: 1; }
-  .qref table { break-inside: avoid; font-size: 8.8pt; }
+  .qref table { break-inside: avoid; font-size: 8.6pt; margin: 2pt 0 5pt; }
+  .qref th, .qref td { padding: 2pt 5pt; }
+  .qref h3 { margin: 6pt 0 3pt; }
   table.keep { break-inside: avoid; }
   .qref h3 { margin-top: 8pt; }
   .figrow { display: flex; gap: 8pt; }
@@ -162,6 +164,7 @@
   <tr><th class="k2">Taste / Kombination</th><th>Funktion</th></tr>
   <tr><td><span class="key">A</span></td><td><b>Reset.</b> FREE: Alle LFOs starten neu. SYNC: Der nächste Clock-Puls wird zur Eins, bis dahin warten die LFOs am Anfang.</td></tr>
   <tr><td><span class="key">B</span></td><td><b>Hold</b> an/aus (rastend). Alle Ausgänge bleiben stehen, oben steht HOLD.</td></tr>
+  <tr><td><span class="key">X</span></td><td><b>FREE ↔ SYNC:</b> wechselt zwischen FREE und dem zuletzt genutzten SYNC-Raster. Während du einen Ausgang bearbeitest: <b>alle Werte dieses Ausgangs</b> zurück auf den Standard.</td></tr>
   <tr><td><span class="key">Y</span></td><td><b>Polarität</b> bipolar/unipolar: des ausgewählten Ausgangs, oder ohne Auswahl der Standard für alle.</td></tr>
   <tr><td><span class="key">Z</span></td><td><b>Interne Clock:</b> Stop → Arm → Start (wie in Quadrants)</td></tr>
   <tr><td><span class="key">A</span> + rechter Encoder</td><td><b>Modus:</b> FREE → BIN → ODD → TRI → BARS</td></tr>
@@ -185,7 +188,7 @@
 
 <!-- ============ 4 MODI ============ -->
 <h2>4. Die Modi: FREE und SYNC</h2>
-<p>Mit <span class="key">A</span> + rechtem Encoder wechselst du den Modus. Er steht oben rechts im Display. Beim Wechsel gleiten die Ausgänge in etwa 20 ms zum neuen Wert, statt zu springen.</p>
+<p>Mit <span class="key">A</span> + rechtem Encoder wählst du den Modus, mit <span class="key">X</span> springst du direkt zwischen FREE und dem zuletzt genutzten SYNC-Raster hin und her. Der Modus steht oben rechts im Display. Beim Wechsel gleiten die Ausgänge in etwa 20 ms zum neuen Wert, statt zu springen.</p>
 
 <h3>FREE</h3>
 <p>Die acht LFOs laufen frei. Ihre Abstände betragen jeweils etwa 1,4 Oktaven, aber unregelmäßig (Faktor 2,6 bis 2,8) und nie ganzzahlig. Sie kommen deshalb praktisch nie wieder in dieselbe Lage. Der linke Encoder verschiebt alle gemeinsam. Mit Drift (Kapitel 7) wandert jeder LFO leicht um seine Sollgeschwindigkeit.</p>
@@ -235,7 +238,7 @@
   <li><b>Rechten Encoder drücken</b> (innerhalb von 4 s): Bearbeitung starten. Unten steht nun Ausgang und Parameter, z. B. <span class="k">C Speed</span>, rechts der Wert.</li>
   <li><b>Linken Encoder drehen:</b> Parameter wählen: <b>Speed → Source → Level → CV Amt</b>.</li>
   <li><b>Rechten Encoder drehen:</b> Wert ändern. Die Änderung wirkt sofort. Ein <b>weißer Punkt</b> vor dem Wert bedeutet: Das ist der Standard. Weicht der Wert ab, steht der Standardwert mit Punkt oben rechts in der Kopfzeile.</li>
-  <li><b>Linken Encoder drücken:</b> Der gewählte Parameter geht zurück auf den <b>Standard</b>.</li>
+  <li><b>Linken Encoder drücken:</b> Der gewählte Parameter geht zurück auf den <b>Standard</b>. <span class="key">X</span> setzt <b>alle</b> Werte dieses Ausgangs auf den Standard.</li>
   <li><b>Rechten Encoder drücken:</b> fertig.</li>
 </ol>
 
@@ -374,7 +377,7 @@
   <li><span class="key">Z</span> oder <span class="key">A</span> halten und den rechten Encoder drücken. Das App-Menü öffnet sich.</li>
   <li><b>Octopus</b> wählen und den rechten Encoder <b>lang</b> drücken. Eine Speichermeldung erscheint, dann bist du zurück in Octopus.</li>
 </ol>
-<p>Ein kurzer Druck wechselt nur die App, ohne zu speichern. Gespeichert werden alle Standardwerte, der Modus, die Clock-Einstellungen, der Drift-Zustand und alle Einstellungen pro Ausgang. <b>Nicht</b> gespeichert werden Hold (Taste <span class="key">B</span>) und das Tempo der internen Clock.</p>
+<p>Ein kurzer Druck wechselt nur die App, ohne zu speichern. Gespeichert werden alle Standardwerte, der Modus, das zuletzt genutzte SYNC-Raster, auf das <span class="key">X</span> umschaltet, die Clock-Einstellungen, der Drift-Zustand und alle Einstellungen pro Ausgang. <b>Nicht</b> gespeichert werden Hold (Taste <span class="key">B</span>) und das Tempo der internen Clock.</p>
 <div class="box"><b>Update von einer älteren Octopus-Version:</b> Wenn sich das Speicherformat geändert hat, startet Octopus einmalig mit den Standardwerten. Andere Apps sind davon nie betroffen.</div>
 
 <!-- ============ 11 BEISPIELE ============ -->
@@ -417,6 +420,7 @@
   <tr><td>Links drehen</td><td>Parameter: Speed → Source → Level → CV Amt</td></tr>
   <tr><td>Rechts drehen</td><td>Wert (● = Standard; abweichend: Standard oben rechts)</td></tr>
   <tr><td>Links drücken</td><td>Parameter auf Standard</td></tr>
+  <tr><td><span class="key">X</span></td><td>Alle Werte des Ausgangs auf Standard</td></tr>
   <tr><td>Rechts drücken</td><td>Fertig</td></tr>
   <tr><td><span class="key">Y</span></td><td>Polarität dieses Ausgangs</td></tr>
 </table>
@@ -426,6 +430,7 @@
   <tr><th class="k2">Taste / Kombination</th><th>Funktion</th></tr>
   <tr><td><span class="key">A</span></td><td>Reset</td></tr>
   <tr><td><span class="key">B</span></td><td>Hold an/aus</td></tr>
+  <tr><td><span class="key">X</span></td><td>FREE ↔ letztes SYNC-Raster</td></tr>
   <tr><td><span class="key">Y</span></td><td>Polarität (Auswahl oder Standard)</td></tr>
   <tr><td><span class="key">Z</span></td><td>Interne Clock: Stop → Arm → Start</td></tr>
   <tr><td><span class="key">X</span> + links / rechts drehen</td><td>Standard-Drift / Standard-CV-Anteil</td></tr>
