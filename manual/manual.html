@@ -154,7 +154,7 @@
 <h3>Encoder</h3>
 <table>
   <tr><th style="width:16%"></th><th>Linker Encoder</th><th>Rechter Encoder</th></tr>
-  <tr><td><b>Drehen</b></td><td>Rate (nur FREE), in 1/16-Oktav-Schritten über ±4 Oktaven</td><td>Ausgang auswählen: Ein Pfeil erscheint unter dem Balken und verschwindet nach 4 s</td></tr>
+  <tr><td><b>Drehen</b></td><td>Rate (nur FREE), in 1/16-Oktav-Schritten über ±4 Oktaven</td><td>Ausgang auswählen (Pfeil unter dem Balken). Nach 4 s wird er zum Strich, der zeigt, wo du warst.</td></tr>
   <tr><td><b>Drücken</b></td><td>Drift an/aus (nur FREE)</td><td>Ausgewählten Ausgang bearbeiten (Kapitel 5)</td></tr>
 </table>
 <p>Hältst du einen Encoder gedrückt und drehst ihn, ändern sich Werte in Zehnerschritten. Das ist eine Funktion der Phazerville-Firmware. Der Klick wird dabei unterdrückt, die Drift schaltet also nicht versehentlich um.</p>
@@ -169,8 +169,8 @@
   <tr><td><span class="key">Z</span></td><td><b>Interne Clock:</b> Stop → Arm → Start (wie in Quadrants)</td></tr>
   <tr><td><span class="key">A</span> + rechter Encoder</td><td><b>Modus:</b> FREE → BIN → ODD → TRI → BARS</td></tr>
   <tr><td><span class="key">X</span> + linker Encoder</td><td>Standard-<b>Drift</b>-Stärke</td></tr>
-  <tr><td><span class="key">X</span> + rechter Encoder</td><td>Standard-<b>CV-Anteil</b> (Attenuverter)</td></tr>
-  <tr><td><span class="key">Y</span> + linker Encoder</td><td>Standard-<b>Ausgangspegel</b></td></tr>
+  <tr><td><span class="key">X</span> + rechter Encoder</td><td><b>CV-Anteil</b> (Attenuverter), Auswahl oder Standard</td></tr>
+  <tr><td><span class="key">Y</span> + linker Encoder</td><td><b>Ausgangspegel</b>, Auswahl oder Standard</td></tr>
   <tr><td><span class="key">X</span> + <span class="key">Y</span></td><td><b>Defaults-Seite</b> öffnen/schließen (Kapitel 9)</td></tr>
   <tr><td><span class="key">A</span> + <span class="key">B</span></td><td><b>Clock-Setup</b> der internen Clock (BPM, Swing …). <span class="key">A</span> oder <span class="key">B</span> schließt es wieder.</td></tr>
 </table>
@@ -234,12 +234,12 @@
 <h2>5. Einen Ausgang bearbeiten</h2>
 <p>Jeder der acht Ausgänge kann vom Standard abweichen: eigene Geschwindigkeit, eigene Quelle, eigener Pegel, eigener CV-Anteil und eigene Polarität.</p>
 <ol>
-  <li><b>Rechten Encoder drehen:</b> Ausgang auswählen. Ein Pfeil zeigt die Auswahl.</li>
+  <li><b>Rechten Encoder drehen:</b> Ausgang auswählen. Ein Pfeil zeigt die Auswahl. Ist er nach 4 s ein Strich, wirken <span class="key">Y</span> und die Tastenkombinationen wieder auf den Standard.</li>
   <li><b>Rechten Encoder drücken</b> (innerhalb von 4 s): Bearbeitung starten. Unten steht nun Ausgang und Parameter, z. B. <span class="k">C Speed</span>, rechts der Wert.</li>
-  <li><b>Linken Encoder drehen:</b> Parameter wählen: <b>Speed → Source → Level → CV Amt</b>.</li>
+  <li><b>Linken Encoder drehen:</b> Parameter wählen: <b>Speed → Source → Level → CV Atten</b>.</li>
   <li><b>Rechten Encoder drehen:</b> Wert ändern. Die Änderung wirkt sofort. Ein <b>weißer Punkt</b> vor dem Wert bedeutet: Das ist der Standard. Weicht der Wert ab, steht der Standardwert mit Punkt oben rechts in der Kopfzeile.</li>
   <li><b>Linken Encoder drücken:</b> Der gewählte Parameter geht zurück auf den <b>Standard</b>. <span class="key">X</span> setzt <b>alle</b> Werte dieses Ausgangs auf den Standard.</li>
-  <li><b>Rechten Encoder drücken:</b> fertig.</li>
+  <li><b>Rechten Encoder drücken:</b> fertig. Der Ausgang bleibt ausgewählt.</li>
 </ol>
 
 <figure class="fig side">
@@ -272,7 +272,7 @@
   <tr><td><b>Speed</b></td><td><b>FREE:</b> Der Ausgang läuft mit der Geschwindigkeit eines anderen Ausgangs (A–H). Er behält seine eigene Phase und eigene Drift, ist also keine Kopie. Mit Drift wandert er langsam gegen das Original.<br><b>SYNC:</b> jede Teilung aus allen Rastern: /512, /256, /128, /64, /48, /32, /24, /16, /13, /12, /11, /8, /7, /6, /5, /4, /3, /2, 1, ×3/2, ×2, ×3, ×4.<br>Beide Einstellungen werden getrennt gespeichert und gelten jeweils nur in ihrem Modus.</td></tr>
   <tr><td><b>Source</b></td><td>Was der Ausgang ausgibt: LFO, Rect, Min, Max, Trig oder Rnd (Kapitel 6)</td></tr>
   <tr><td><b>Level</b></td><td>Spitzenpegel 1–10 V</td></tr>
-  <tr><td><b>CV Amt</b></td><td>Wie stark die Rate-CV auf diesen Ausgang wirkt: −100 … +100 %</td></tr>
+  <tr><td><b>CV Atten</b></td><td>Wie stark die Rate-CV auf diesen Ausgang wirkt: −100 … +100 %</td></tr>
   <tr><td><b>Polarität</b></td><td>Liegt auf der Taste <span class="key">Y</span>: Ist ein Ausgang ausgewählt, schaltet <span class="key">Y</span> ihn zwischen bipolar (±Pegel) und unipolar (0 … +Pegel) um.</td></tr>
 </table>
 <div class="box"><b>● = Standard.</b> Solange ein Parameter auf dem Standard steht (weißer Punkt vor dem Wert), folgt er der Defaults-Seite. Drehst du einen Wert auf den Standardwert zurück, folgt er automatisch wieder dem Standard. Weicht ein Ausgang in irgendeinem Parameter ab, bekommt er einen <b>Punkt unter seinem Balken</b>.</div>
@@ -300,7 +300,7 @@
   <li><b>FREE:</b> 1 V = 1 Oktave, exponentiell. Mit Encoder und CV zusammen reicht die Rate von −10 bis +5 Oktaven. LFO H schafft damit bis 320 Hz, LFO A braucht bis zu gut 26 Stunden pro Zyklus.</li>
   <li><b>SYNC:</b> Die CV verschiebt die <b>Phase</b> aller LFOs. <b>5 V entsprechen einem ganzen Zyklus</b> des jeweiligen LFOs. Alle bleiben dabei im Tempo.</li>
 </ul>
-<p>Der <b>CV-Anteil</b> (Attenuverter, −100 … +100 %) skaliert die CV, negative Werte kehren die Wirkung um. Den Standard stellst du mit <span class="key">X</span> + rechtem Encoder ein, pro Ausgang mit „CV Amt“.</p>
+<p>Der <b>CV-Anteil</b> (Attenuverter, −100 … +100 %) skaliert die CV, negative Werte kehren die Wirkung um. Einstellen mit <span class="key">X</span> + rechtem Encoder (Auswahl oder Standard) oder pro Ausgang mit „CV Atten“.</p>
 
 <h3>Hold</h3>
 <p>Fällt die abgeschwächte CV unter die Schwelle <b>Hold below</b> (Standard −4,0 V), bleiben alle LFOs stehen und halten ihre Spannung. Oben steht dann HOLD. Sie laufen weiter, sobald die CV 50 mV über die Schwelle steigt. So flattert es an der Grenze nicht.</p>
@@ -321,7 +321,7 @@
 <h3>Pegel und Polarität</h3>
 <p>Standard sind <b>±5 V bipolar</b>.</p>
 <ul>
-  <li><b><span class="key">Y</span> + linker Encoder:</b> Standard-Pegel 1–10 V.</li>
+  <li><b><span class="key">Y</span> + linker Encoder:</b> Pegel 1–10 V (Auswahl oder Standard).</li>
   <li><b><span class="key">Y</span> ohne Auswahl:</b> Standard-Polarität für alle Ausgänge.</li>
   <li><b>Unipolar:</b> von 0 V bis +Pegel, für VCAs, Filter-Hüllkurven und ähnliche Ziele.</li>
 </ul>
@@ -398,7 +398,7 @@
 <p>Schicke ein Gate über ein Offset-Modul auf den CV-Eingang, sodass es zwischen 0 V und −5 V wechselt. Bei −5 V greift Hold, und alle acht Ausgänge frieren gleichzeitig ein. Im SYNC-Modus laufen sie danach sofort wieder im Raster weiter.</p>
 
 <h3>Phasenverschiebung im Groove (SYNC)</h3>
-<p>Ein langsamer LFO eines anderen Moduls auf CV1 verschiebt im SYNC-Modus die Phase aller Octopus-LFOs. Sie bleiben im Tempo, ihre Hochpunkte wandern aber langsam gegen den Beat. Über „CV Amt“ stellst du pro Ausgang ein, wie stark er mitwandert. Bei 0 % bleibt ein Ausgang fest auf dem Raster.</p>
+<p>Ein langsamer LFO eines anderen Moduls auf CV1 verschiebt im SYNC-Modus die Phase aller Octopus-LFOs. Sie bleiben im Tempo, ihre Hochpunkte wandern aber langsam gegen den Beat. Über „CV Atten“ stellst du pro Ausgang ein, wie stark er mitwandert. Bei 0 % bleibt ein Ausgang fest auf dem Raster.</p>
 
 <!-- ============ 12 KURZREFERENZ ============ -->
 <h2 class="pb">12. Kurzreferenz</h2>
@@ -409,7 +409,7 @@
   <tr><th style="width:40%">Bedienung</th><th>Funktion</th></tr>
   <tr><td>Links drehen</td><td>Rate (nur FREE)</td></tr>
   <tr><td>Links drücken</td><td>Drift an/aus (nur FREE)</td></tr>
-  <tr><td>Rechts drehen</td><td>Ausgang auswählen (Pfeil, 4 s)</td></tr>
+  <tr><td>Rechts drehen</td><td>Ausgang auswählen (Pfeil, nach 4 s Strich)</td></tr>
   <tr><td>Rechts drücken</td><td>Ausgewählten Ausgang bearbeiten</td></tr>
   <tr><td><span class="key">A</span> + rechts drehen</td><td>Modus: FREE / BIN / ODD / TRI / BARS</td></tr>
 </table>
@@ -417,7 +417,7 @@
 <h3>Ausgang bearbeiten</h3>
 <table>
   <tr><th style="width:36%">Bedienung</th><th>Funktion</th></tr>
-  <tr><td>Links drehen</td><td>Parameter: Speed → Source → Level → CV Amt</td></tr>
+  <tr><td>Links drehen</td><td>Parameter: Speed → Source → Level → CV Atten</td></tr>
   <tr><td>Rechts drehen</td><td>Wert (● = Standard; abweichend: Standard oben rechts)</td></tr>
   <tr><td>Links drücken</td><td>Parameter auf Standard</td></tr>
   <tr><td><span class="key">X</span></td><td>Alle Werte des Ausgangs auf Standard</td></tr>
@@ -433,8 +433,8 @@
   <tr><td><span class="key">X</span></td><td>FREE ↔ letztes SYNC-Raster</td></tr>
   <tr><td><span class="key">Y</span></td><td>Polarität (Auswahl oder Standard)</td></tr>
   <tr><td><span class="key">Z</span></td><td>Interne Clock: Stop → Arm → Start</td></tr>
-  <tr><td><span class="key">X</span> + links / rechts drehen</td><td>Standard-Drift / Standard-CV-Anteil</td></tr>
-  <tr><td><span class="key">Y</span> + links drehen</td><td>Standard-Pegel</td></tr>
+  <tr><td><span class="key">X</span> + links / rechts drehen</td><td>Standard-Drift / CV-Anteil (Auswahl oder Standard)</td></tr>
+  <tr><td><span class="key">Y</span> + links drehen</td><td>Pegel (Auswahl oder Standard)</td></tr>
   <tr><td><span class="key">X</span> + <span class="key">Y</span></td><td>Defaults-Seite</td></tr>
   <tr><td><span class="key">A</span> + <span class="key">B</span></td><td>Clock-Setup</td></tr>
   <tr><td><span class="key">Z</span>/<span class="key">A</span> halten + rechts drücken</td><td>App-Menü (dort rechts lang = speichern)</td></tr>

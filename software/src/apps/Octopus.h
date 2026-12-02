@@ -33,12 +33,14 @@
  * Main page:
  *   Left encoder:          rate (FREE only, 1/16 octave steps, +-4 octaves)
  *   Left encoder push:     drift on/off (FREE only)
- *   Right encoder:         select (mark) a bar/output; the mark times out after 4 s
+ *   Right encoder:         select (mark) a bar/output; after 4 s the arrow turns
+ *                          into a short line (buttons act on the defaults again),
+ *                          the next turn brings the arrow back at that output
  *   Right encoder push:    edit the marked output (see below)
  *   A + right encoder:     mode
  *
  * Editing an output (the bar blinks while it differs from the defaults):
- *   Left encoder:          parameter: Speed, Source, Level, CV amount
+ *   Left encoder:          parameter: Speed, Source, Level, CV Atten
  *   Right encoder:         value; a dot before it marks the default. While it
  *                          differs, the header shows the default with a dot.
  *   Left encoder push:     parameter back to Std
@@ -54,12 +56,13 @@
  * Anywhere:
  *   A:                     reset (FREE: restart all LFOs, SYNC: back to the downbeat)
  *   B:                     hold on/off (latching, like the negative-CV hold)
- *   X + left / right enc:  default drift amount / CV attenuverter
+ *   X + left / right enc:  default drift amount / CV attenuverter (right: of
+ *                          the selected output, if one is selected)
  *   X:                     FREE <-> last used SYNC grid; while editing an
  *                          output: all its values back to the defaults
  *   Y:                     polarity (bipolar/unipolar) of the selected output,
  *                          or the default for all when none is selected
- *   Y + left encoder:      default output level
+ *   Y + left encoder:      output level (selected output, or the default)
  *   X + Y:                 setup page (default values) on/off
  *   Z:                     internal clock Stop -> Arm -> Start (like Quadrants)
  *   A + B:                 internal clock setup (BPM etc.), A or B closes it
@@ -207,9 +210,10 @@ private:
   int setup_cursor_ = 0;
   bool clock_setup_ = false;     // internal clock setup overlay (A + B)
   int overlay_item_ = -1;        // setup item shown in the quick-edit overlay
-  int overlay_output_ = -1;      // output shown in the overlay (polarity), -1 = defaults
+  int overlay_output_ = -1;      // output shown in the overlay, -1 = defaults
+  int overlay_param_ = PARAM_POLARITY; // its parameter (OutputParam)
   uint32_t overlay_until_ = 0;   // millis() until the overlay disappears
-  int marked_ = -1;              // marked output (A + right encoder), -1 = none
+  int marked_ = -1;              // selected output (stays after the arrow times out), -1 = none
   uint32_t mark_until_ = 0;      // millis() until the mark disappears
   bool editing_ = false;         // editing the marked output
   int edit_param_ = PARAM_SPEED;
@@ -348,7 +352,7 @@ static const char * const kOctopusSetupLabels[AppOctopus::SETUP_ITEM_COUNT] = {
   "CV In", "CV Atten", "Hold below", "Drift", "Clock", "PPQN", "Reset", "Level", "Polarity"
 };
 static const char * const kOctopusParamLabels[AppOctopus::PARAM_COUNT] = {
-  "Speed", "Source", "Level", "CV Amt", "Polarity"
+  "Speed", "Source", "Level", "CV Atten", "Polarity"
 };
 static const char * const kOctopusSourceNames[octopus::SRC_COUNT] = {
   "LFO", "Rect", "Min", "Max", "Trig", "Rnd"
@@ -859,17 +863,17 @@ FLASHMEM void AppOctopus::DrawOverlay() const {
     char *p = buf;
     *p++ = static_cast<char>('A' + overlay_output_);
     *p++ = ' ';
-    p = OctopusAppendStr(p, kOctopusParamLabels[PARAM_POLARITY]);
+    p = OctopusAppendStr(p, kOctopusParamLabels[overlay_param_]);
     *p = '\0';
     gfxPrint(18, 24, buf);
-    len = FormatOutputParam(buf, overlay_output_, PARAM_POLARITY);
+    len = FormatOutputParam(buf, overlay_output_, overlay_param_);
   } else {
     gfxPrint(18, 24, kOctopusSetupLabels[overlay_item_]);
     len = FormatSetting(buf, overlay_item_, *this);
   }
   const int x = 110 - 6 * len;
   gfxPrint(x, 33, buf);
-  if (overlay_output_ >= 0 && ParamIsStd(overlay_output_, PARAM_POLARITY)) OctopusDrawDefaultDot(x, 33);
+  if (overlay_output_ >= 0 && ParamIsStd(overlay_output_, overlay_param_)) OctopusDrawDefaultDot(x, 33);
 }
 
 FLASHMEM void AppOctopus::DrawScreensaver() const {
@@ -904,7 +908,8 @@ FLASHMEM void AppOctopus::DrawMainPage() const {
 
 // Bars show the actual output values A..H from left to right, scaled to each
 // output's level (unipolar outputs only grow upwards from the center line).
-// Below each bar: an arrow for the marked output, a dot for customized ones.
+// Below each bar: an arrow for the marked output (a short line once it timed
+// out), a dot for customized ones.
 // The bar being edited blinks (filled <-> outline) while it differs from the
 // defaults; it stays visible, so its movement remains smooth.
 FLASHMEM void AppOctopus::DrawBars() const {
@@ -931,8 +936,11 @@ FLASHMEM void AppOctopus::DrawBars() const {
       gfxPixel(cx, 51);
       gfxLine(cx - 1, 52, cx + 1, 52);
       gfxLine(cx - 2, 53, cx + 2, 53);
-    } else if (Customized(o)) {
-      gfxRect(cx - 1, 52, 2, 2);
+    } else {
+      // last selected output after the arrow timed out: a short line, so you
+      // still see where you were (buttons act on the defaults again)
+      if (o == marked_) gfxLine(cx - 2, 53, cx + 2, 53);
+      if (Customized(o)) gfxRect(cx - 1, 52, 2, 2);
     }
   }
 }
@@ -1148,10 +1156,20 @@ FLASHMEM void AppOctopus::ChangeSetting(int item, int direction) {
   }
 }
 
+// X + right / Y + left encoder: CV attenuverter / level of the selected output,
+// or the default for all when no output is selected (like the Y button).
 FLASHMEM void AppOctopus::QuickEdit(int item, int direction) {
-  ChangeSetting(item, direction);
+  const int param = (item == SETUP_CV_ATTEN) ? PARAM_CV : (item == SETUP_LEVEL ? PARAM_LEVEL : -1);
+  if (param >= 0 && MarkActive()) {
+    ChangeOutputParam(marked_, param, direction);
+    overlay_output_ = marked_;
+    overlay_param_ = param;
+    mark_until_ = millis() + kMarkMs; // keep the selection visible
+  } else {
+    ChangeSetting(item, direction);
+    overlay_output_ = -1;
+  }
   overlay_item_ = item;
-  overlay_output_ = -1;
   overlay_until_ = millis() + kOverlayMs;
 }
 
@@ -1163,6 +1181,7 @@ FLASHMEM void AppOctopus::TogglePolarity() {
     const bool uni = !UnipolarOf(o);
     out_[o].polarity = (uni == unipolar_) ? 0 : (uni ? 2 : 1);
     overlay_output_ = o;
+    overlay_param_ = PARAM_POLARITY;
     mark_until_ = millis() + kMarkMs; // keep the selection visible
   } else {
     unipolar_ = !unipolar_;
@@ -1181,7 +1200,7 @@ FLASHMEM void AppOctopus::HandleButtonEvent(const UI::Event &event) {
     if (ab && event.mask == (OC::CONTROL_BUTTON_A | OC::CONTROL_BUTTON_B)) {
       clock_setup_ = true;
       editing_ = false;
-      marked_ = -1;
+      mark_until_ = millis(); // hide the arrow, remember the output
       OC::ui.SetButtonIgnoreMask(); // ignore the releases
       return;
     }
@@ -1189,7 +1208,7 @@ FLASHMEM void AppOctopus::HandleButtonEvent(const UI::Event &event) {
     if (xy && event.mask == (OC::CONTROL_BUTTON_X | OC::CONTROL_BUTTON_Y)) {
       setup_page_ = !setup_page_;
       editing_ = false;
-      marked_ = -1;
+      mark_until_ = millis(); // hide the arrow, remember the output
       OC::ui.SetButtonIgnoreMask();
       return;
     }
@@ -1236,9 +1255,9 @@ FLASHMEM void AppOctopus::HandleButtonEvent(const UI::Event &event) {
   }
 
   if (editing_) {
-    if (OC::CONTROL_BUTTON_R == event.control) {        // done
+    if (OC::CONTROL_BUTTON_R == event.control) {        // done, the output stays selected
       editing_ = false;
-      marked_ = -1;
+      mark_until_ = millis() + kMarkMs;
     } else if (OC::CONTROL_BUTTON_L == event.control) { // parameter back to the default
       ResetOutputParam(marked_, edit_param_);
     } else if (OC::CONTROL_BUTTON_X == event.control) { // whole output back to the defaults
@@ -1282,12 +1301,13 @@ FLASHMEM void AppOctopus::HandleEncoderEvent(const UI::Event &event) {
   }
 
   // X + left / right encoder: default drift amount / CV attenuverter
+  // (CV attenuverter and level apply to the selected output, see QuickEdit)
   if (event.mask & OC::CONTROL_BUTTON_X) {
     QuickEdit(left ? SETUP_DRIFT : SETUP_CV_ATTEN, event.value);
     OC::ui.SetButtonIgnoreMask(); // X's release must not switch the mode
     return;
   }
-  // Y + left encoder: default output level (Y + right encoder: free).
+  // Y + left encoder: output level (Y + right encoder: free).
   // Turning with Y held must not toggle the polarity on release.
   if (event.mask & OC::CONTROL_BUTTON_Y) {
     if (left) QuickEdit(SETUP_LEVEL, event.value);
@@ -1319,9 +1339,10 @@ FLASHMEM void AppOctopus::HandleEncoderEvent(const UI::Event &event) {
   if (left) {
     if (mode_ == kModeFree) rate_ = constrain(rate_ + event.value, kRateMin, kRateMax);
   } else {
-    // right encoder: select (mark) an output; the mark times out
+    // right encoder: select (mark) an output; the arrow times out, but the
+    // first step afterwards shows it again at the last selected output
     if (MarkActive()) marked_ = constrain(marked_ + dir, 0, kNumOutputs - 1);
-    else marked_ = (dir > 0) ? 0 : kNumOutputs - 1;
+    else if (marked_ < 0) marked_ = (dir > 0) ? 0 : kNumOutputs - 1;
     mark_until_ = millis() + kMarkMs;
   }
 }
