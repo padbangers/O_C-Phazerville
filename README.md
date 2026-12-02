@@ -4,8 +4,8 @@ This fork adds **Octopus**, a full-screen app for **O.R.N.8 / Teensy 4.1**: eigh
 
 ![Octopus main page in FREE mode](docs/images/Octopus-FREE.gif)
 
-* **Download:** [Octopus 1.0 beta release](https://github.com/padbangers/O_C-Phazerville/releases/tag/octopus-1.0-beta) (firmware `.hex` + manual in English and German)
-* **Docs:** [docs/_apps/Octopus.md](docs/_apps/Octopus.md) · Manual: [English](manual/Padbangers-Octopus-1.0-beta-Manual-EN.pdf) · [Deutsch](manual/Padbangers-Octopus-1.0-beta-Handbuch.pdf)
+* **Download:** [Octopus 1.0 beta 2 release](https://github.com/padbangers/O_C-Phazerville/releases/tag/octopus-1.0-beta-2) (firmware `.hex` + manual in English and German)
+* **Docs:** [docs/_apps/Octopus.md](docs/_apps/Octopus.md) · Manual: [English](manual/Padbangers-Octopus-1.0-beta-2-Manual-EN.pdf) · [Deutsch](manual/Padbangers-Octopus-1.0-beta-2-Handbuch.pdf)
 * **Source:** `software/src/apps/Octopus.h`, `software/src/apps/OctopusEngine.h`, tests in `software/test/octopus/`, build with `./build-orn8.sh`
 
 Beta – please back up your presets with **Backup / Restore** before flashing. Everything below is the original Phazerville README.
