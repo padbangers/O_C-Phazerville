@@ -3,19 +3,23 @@ layout: default
 ---
 # BeatCount
 
-![BeatCount screenshot](images/BeatCount.png)
+![BeatCount counting 4/4 from bar 7 to bar 9](images/BeatCount.gif)
 
 **BeatCount** is a bar counter for **Quadrants** (Teensy 4.1 / O.R.N.8). It shows where you are in the track as `bar : beat : quarter`, with one circle per beat and four phrase boxes for 32 bars, so you can see when the next 8-bar phrase starts. It also puts out a beat clock and a trigger on every downbeat.
 
 *Padbangers addition. Full manual: [English](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Manual-EN.pdf) · [Deutsch](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Handbuch.pdf)*
 
 ### Display
+![BeatCount in 7/8, 12/8 and 13/16](images/BeatCount-signatures.png)
+
 * **Time signature** (top left): beats per bar 1–16 / note value 2, 4, 8, 16. This is the only thing edited in the slot itself.
 * **Phrase boxes** (top right): one box per 8 bars, 32 bars in all. Finished phrases are filled, the current one blinks, the rest are empty. All four are empty while the counter waits for the first clock.
 * **Beat circles:** the current beat is filled and flashes as it starts; beat 1 carries a dot. Up to 8 beats sit in one row, more are split over two rows (12 = 6 + 6, 13 = 7 + 6, 16 = 8 + 8).
 * **Counter:** `bar : beat : quarter` in fixed-width digits. The quarter field (1–4) is interpolated when there are fewer than 4 clock pulses per beat.
 
 ### Counting
+![Waiting for the first clock at 1:1:1](images/BeatCount-waiting.png) ![Bar 25: three phrases done](images/BeatCount-phrases.png)
+
 * **Clock:** pulses at the clock input (T1 by default) are counted directly, at the **PPQN set in Clock Setup** (A + B buttons; the number after the slash, factory default 4). The PPQN always refers to quarter notes, so in x/8 at 24 PPQN one beat is 12 pulses.
 * **Internal clock:** if no pulses arrive at the clock input for 2 s and the internal clock is running, BeatCount follows the internal clock.
 * **Downbeat:** the first clock after power-up, a reset or a stop is 1:1:1.
@@ -38,6 +42,8 @@ layout: default
 * Double-press the slot button: applet config page
 
 ### Config page
+![BeatCount config page](images/BeatCount-menu.png)
+
 Double-press the slot button. Besides the inputs and outputs:
 
 | Setting | Default | |
