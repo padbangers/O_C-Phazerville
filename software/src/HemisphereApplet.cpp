@@ -85,10 +85,29 @@ void HemisphereApplet::DrawConfigHelp() const {
       graphics.print( help[HELP_OUT1 + ch] );
     }
 
+    if (GetConfigItems()) {
+      DrawConfigItems();
+      return;
+    }
     graphics.setPrintPos(0, 45);
     graphics.print( help[HELP_EXTRA1] );
     graphics.setPrintPos(0, 55);
     graphics.print( help[HELP_EXTRA2] );
+}
+
+// Applet settings on the config page, in the style of the I/O mapping rows
+FLASHMEM void HemisphereApplet::DrawConfigItems() const {
+    const ConfigItems *items = GetConfigItems();
+    const int count = min(items->count, kMaxConfigItems);
+    for (int i = 0; i < count; ++i) {
+      const int x = (i % 2) * 64;
+      const int y = 44 + (i / 2) * 10;
+      graphics.setPrintPos(x, y);
+      graphics.print( items->value(this, i) );
+      graphics.invertRect(x, y - 1, 19, 9);
+      graphics.setPrintPos(x + 20, y);
+      graphics.print( items->name(this, i) );
+    }
 }
 
     // ----------------------

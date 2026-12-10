@@ -281,7 +281,8 @@ private:
     return static_cast<uint32_t>(offset); // wraps around the cycle
   }
 
-  bool MarkActive() const {
+  // UI only
+  FLASHMEM bool MarkActive() const {
     return marked_ >= 0 && (editing_ || static_cast<int32_t>(millis() - mark_until_) < 0);
   }
 

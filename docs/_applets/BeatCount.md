@@ -1,0 +1,51 @@
+---
+layout: default
+---
+# BeatCount
+
+![BeatCount screenshot](images/BeatCount.png)
+
+**BeatCount** is a bar counter for **Quadrants** (Teensy 4.1 / O.R.N.8). It shows where you are in the track as `bar : beat : quarter`, with one circle per beat and four phrase boxes for 32 bars, so you can see when the next 8-bar phrase starts. It also puts out a beat clock and a trigger on every downbeat.
+
+*Padbangers addition. Full manual: [English](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Manual-EN.pdf) · [Deutsch](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Handbuch.pdf)*
+
+### Display
+* **Time signature** (top left): beats per bar 1–16 / note value 2, 4, 8, 16. This is the only thing edited in the slot itself.
+* **Phrase boxes** (top right): one box per 8 bars, 32 bars in all. Finished phrases are filled, the current one blinks, the rest are empty. All four are empty while the counter waits for the first clock.
+* **Beat circles:** the current beat is filled and flashes as it starts; beat 1 carries a dot. Up to 8 beats sit in one row, more are split over two rows (12 = 6 + 6, 13 = 7 + 6, 16 = 8 + 8).
+* **Counter:** `bar : beat : quarter` in fixed-width digits. The quarter field (1–4) is interpolated when there are fewer than 4 clock pulses per beat.
+
+### Counting
+* **Clock:** pulses at the clock input (T1 by default) are counted directly, at the **PPQN set in Clock Setup** (A + B buttons; the number after the slash, factory default 4). The PPQN always refers to quarter notes, so in x/8 at 24 PPQN one beat is 12 pulses.
+* **Internal clock:** if no pulses arrive at the clock input for 2 s and the internal clock is running, BeatCount follows the internal clock.
+* **Downbeat:** the first clock after power-up, a reset or a stop is 1:1:1.
+* **Reset:** the next clock is the downbeat. A reset up to 5 ms after a clock makes that clock the downbeat.
+* **Stop:** no clock for four times the last pulse interval (at least 2 s), or the internal clock starting or stopping, goes back to 1:1:1.
+* **Count mode:** *End* counts bars up to 992 and wraps; *Phr* (phrase) counts 1–32 and starts over.
+
+### I/O
+
+|        | 1/3 | 2/4 |
+| ------ | :-: | :-: |
+| TRIG   | Clock | Reset |
+| CV INs | N/A | N/A |
+| OUTs   | Beat clock (× Rate) | Trigger on every downbeat |
+
+### UI Controls
+* Rotate Encoder: move the cursor between beats per bar and note value
+* Push Encoder: edit the value
+* Slot button while editing: restart the count (next clock is the downbeat)
+* Double-press the slot button: applet config page
+
+### Config page
+Double-press the slot button. Besides the inputs and outputs:
+
+| Setting | Default | |
+| --- | --- | --- |
+| Rate | x1 | Output A: `x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16` of the counted beat (the note value). Multiplying needs enough clock pulses per beat; dividing counts beats since the last start or reset, across bar lines. |
+| Count | End | `End` = endless, `Phr` = phrase (bars 1–32) |
+
+All settings, including the Clock Setup PPQN, are saved with the Quadrants preset.
+
+### Source
+`software/src/applets/BeatCount.h` (applet) and `BeatCountCore.h` (counter logic and drawing, firmware-independent). Host tests and a screen preview: `software/test/beatcount/` (`./run_tests.sh`).

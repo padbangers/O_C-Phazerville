@@ -705,7 +705,7 @@ public:
           graphics.print((mult >= 0) ? "x" : "/");
           graphics.print((mult >= 0) ? mult : 1 - mult);
         }
-        if (zoom_cursor >= 5) {
+        if (zoom_cursor == 5 || zoom_cursor == 6) {
           gfxIcon(x + 18, y + 1, DOWN_ICON, true);
 
           graphics.clearRect(0, y + 10, 127, 20);
@@ -1047,11 +1047,17 @@ public:
                     HS::frame.NudgeSlew(zoom_slot*2 + zoom_cursor - 5, increment);
                   break;
                 default:
-                  isEditing = false;
+                  // applet settings below the I/O rows
+                  if (zoom_cursor > 6 && active_applet[zoom_slot]->GetConfigItems())
+                    active_applet[zoom_slot]->GetConfigItems()->change(active_applet[zoom_slot], zoom_cursor - 7, increment);
+                  else
+                    isEditing = false;
                   break;
               }
             } else { // enc moves cursor
-              zoom_cursor = constrain(zoom_cursor + increment, 0, 6);
+              const HemisphereApplet::ConfigItems *config = active_applet[zoom_slot]->GetConfigItems();
+              const int items = config ? min(config->count, HemisphereApplet::kMaxConfigItems) : 0;
+              zoom_cursor = constrain(zoom_cursor + increment, 0, 6 + items);
               ResetCursor();
             }
         } else if (event.mask & (OC::CONTROL_BUTTON_X | OC::CONTROL_BUTTON_Y)) {

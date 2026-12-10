@@ -8,7 +8,17 @@ This fork adds **Octopus**, a full-screen app for **O.R.N.8 / Teensy 4.1**: eigh
 * **Docs:** [docs/_apps/Octopus.md](docs/_apps/Octopus.md) · Manual: [English](manual/Padbangers-Octopus-1.0-beta-2-Manual-EN.pdf) · [Deutsch](manual/Padbangers-Octopus-1.0-beta-2-Handbuch.pdf)
 * **Source:** `software/src/apps/Octopus.h`, `software/src/apps/OctopusEngine.h`, tests in `software/test/octopus/`, build with `./build-orn8.sh`
 
-Beta – please back up your presets with **Backup / Restore** before flashing. Everything below is the original Phazerville README.
+## ⏱ BeatCount – bar counter applet
+
+**BeatCount** is a Quadrants applet that shows `bar : beat : quarter` with beat circles and four phrase boxes for 32 bars. It counts the clock at T1 (or follows the internal clock), resets on T2, goes back to 1:1:1 when the clock stops, and puts out a beat clock (×8 … /16) and a trigger on every downbeat. Count mode endless or phrase (1–32). The same counter runs on the [Temps Utile Padbangers Edition](https://github.com/padbangers/temps-utile-padbangers).
+
+![BeatCount in four Quadrants slots and its config page](docs/images/BeatCount.png)
+
+* **Download:** [BeatCount 1.0 release](https://github.com/padbangers/O_C-Phazerville/releases/tag/beatcount-1.0) (firmware `.hex`, includes Octopus)
+* **Docs:** [docs/_applets/BeatCount.md](docs/_applets/BeatCount.md) · Manual: [English](manual/beatcount/Padbangers-Beat-Counter-1.0-Manual-EN.pdf) · [Deutsch](manual/beatcount/Padbangers-Beat-Counter-1.0-Handbuch.pdf)
+* **Source:** `software/src/applets/BeatCount.h`, `software/src/applets/BeatCountCore.h`, tests in `software/test/beatcount/`
+
+Octopus is still in beta. Please back up your presets with **Backup / Restore** before flashing. Everything below is the original Phazerville README.
 
 ---
 

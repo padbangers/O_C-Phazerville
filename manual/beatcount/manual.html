@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Padbangers Beat Counter 1.0 – Handbuch</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; background: #ecebe6; }
+  :root { --bg:#ecebe6; --bg-2:#e3e1da; --panel:#f4f3ef; --edge:#c4c2ba; --edge-dark:#a6a49c; --display:#161616; --display-2:#232323; --text:#2a2a28; --text-dim:#5f6061; --cyan:#1ec8e6; --cyan-dim:#15a6c0; --orange:#ff7a00; --red:#e30613; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html { background: var(--bg); }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9.6pt; line-height: 1.42; color: var(--text); margin: 0; background: var(--bg); }
+  h1 { font-size: 26pt; margin: 0 0 4pt; letter-spacing: -0.5pt; }
+  h2 { font-size: 15pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 2pt solid var(--red); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+  h4 { font-size: 10pt; margin: 8pt 0 2pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+  li { margin-bottom: 2pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 9pt; break-inside: auto; }
+  th, td { border: 0.6pt solid var(--edge); background: var(--panel); padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  th { background: var(--bg-2); font-weight: 600; }
+  tr { break-inside: avoid; }
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: flex-start; }
+  .brandband { background: linear-gradient(var(--display-2), var(--display)); border-bottom: 2pt solid #000; border-radius: 6pt; padding: 16pt 20pt; margin: 2mm 0 16pt; }
+  .brandband img { width: 72%; display: block; }
+  .cover h1 { font-size: 30pt; }
+  .cover h1 .ver { color: var(--orange); }
+  .cover .sub { font-size: 13pt; color: var(--text-dim); margin-bottom: 18pt; }
+  .cover .meta { font-size: 9.5pt; color: var(--text-dim); margin-top: 12pt; border-left: 3pt solid var(--cyan); padding-left: 8pt; }
+  .box { border: 1pt solid var(--edge); border-left: 3pt solid var(--cyan); border-radius: 4pt; padding: 6pt 8pt; margin: 6pt 0 8pt; background: var(--panel); break-inside: avoid; }
+  .warn { border-color: var(--red); background: #f7d9dc; }
+  .tip { border-color: var(--orange); border-left-color: var(--orange); background: #f6efe4; }
+  .pb { break-before: page; }
+  .dot { display: inline-block; width: 8pt; height: 8pt; border-radius: 50%; vertical-align: -0.5pt; margin-right: 2pt; border: 0.5pt solid #555; }
+  .g { background: #34c759; } .r { background: #ff3b30; } .y { background: #ffcc00; } .o { background: #fff; }
+  .g.blink { background: repeating-linear-gradient(90deg, #34c759 0 2pt, #fff 2pt 3.2pt); }
+  .r.blink { background: repeating-linear-gradient(90deg, #ff3b30 0 2pt, #fff 2pt 3.2pt); }
+  .y.blink { background: repeating-linear-gradient(90deg, #ffcc00 0 2pt, #fff 2pt 3.2pt); }
+  .gb { color: #34c759; } .rb { color: #ff3b30; } .yb { color: #ffcc00; }
+  .model { border: 0.8pt solid var(--edge); background: var(--panel); border-radius: 4pt; padding: 5pt 8pt 4pt; margin: 0 0 7pt; break-inside: avoid; }
+  .model h4 { margin: 0 0 2pt; font-size: 10.5pt; }
+  .model .desc { color: var(--text-dim); margin-bottom: 3pt; font-style: italic; }
+  .model table { margin: 2pt 0 2pt; font-size: 8.8pt; }
+  .model td:first-child { width: 22%; font-weight: 600; background: var(--bg-2); }
+  .bank { display: inline-block; padding: 1pt 6pt; border-radius: 3pt; font-weight: 600; font-size: 9pt; }
+  .bank.y { background: #ffcc00; } .bank.g { background: #34c759; color: #fff; } .bank.r { background: #ff3b30; color: #fff; } .bank.or { background: #ff8c1a; color: #fff; }
+  .toc li { margin-bottom: 1pt; }
+  code, .k { font-family: "SF Mono", Menlo, monospace; font-size: 8.8pt; background: var(--bg-2); padding: 0 2pt; border-radius: 2pt; }
+  .small { font-size: 8.5pt; color: var(--text-dim); }
+  .vu { display:inline-flex; flex-direction: column; gap: 2pt; vertical-align: middle; margin-right: 6pt; }
+  .vu span { width: 9pt; height: 9pt; border-radius: 50%; border: 0.5pt solid #555; }
+  figure.fig { margin: 6pt 0 10pt; padding: 6pt 6pt 4pt; background: #fbfaf7; border: 0.8pt solid var(--edge); border-radius: 5pt; break-inside: avoid; }
+  figure.fig svg { display: block; }
+  figure.fig figcaption { font-size: 8.6pt; color: var(--text-dim); margin-top: 3pt; }
+  figure.fig figcaption b { color: var(--text); }
+  .new { display: inline-block; background: var(--orange); color: #fff; font-size: 7.5pt; font-weight: 700; padding: 0 4pt; border-radius: 3pt; vertical-align: 1pt; }
+</style>
+</head>
+<body>
+
+<!-- ============ DECKBLATT ============ -->
+<section class="cover">
+  <div class="brandband"><img src="padbangers-logo.png" alt="Padbangers"></div>
+  <h1>Padbangers Beat Counter <span class="ver">1.0</span></h1>
+  <div class="sub">Handbuch zum Taktzähler für O.R.N.8 (Phazerville) und Temps Utile</div>
+  <p>Der Beat Counter zeigt groß an, wo du gerade im Stück bist: <b>Takt : Beat : Viertel</b>. Dazu kommen vier Phrasen-Kästchen für 32 Takte. So siehst du auf einen Blick, wann die nächste Phrase beginnt und wann du den nächsten Track einblendest oder einen Part wechselst. Es gibt ihn für zwei Module:</p>
+  <ul>
+    <li><b>O.R.N.8 / Ornament &amp; Crime mit Teensy 4.1:</b> als Applet <b>BeatCount</b> in der Phazerville-App Quadrants, mit Taktart, Beat-Kreisen und zwei Clock-Ausgängen.</li>
+    <li><b>Temps Utile:</b> als Bildschirmschoner der Padbangers Edition, bildschirmfüllend.</li>
+  </ul>
+  <p>Beide zählen gleich:</p>
+  <ul>
+    <li><b>Zählt die Clock mit:</b> mit einstellbarer Auflösung (PPQN).</li>
+    <li><b>Reset:</b> Ein Reset-Signal setzt auf die Eins.</li>
+    <li><b>Clock-Stopp:</b> Bleibt die Clock aus, springt der Zähler auf <b>1:1:1</b> zurück.</li>
+    <li><b>Zählweise:</b> endlos oder in Phrasen (1–32 Takte, dann wieder 1).</li>
+  </ul>
+  <div class="meta">
+    O.R.N.8: Release <span class="k">beatcount-1.0</span> (Phazerville v2.0.3 + BeatCount + Octopus), Teensy 4.1<br>
+    Temps Utile: <span class="k">utile_temps_padbangers1.1.hex</span> (Padbangers Edition 1.1), Teensy 3.2<br>
+    Version: 1.0 · Stand: 10. Dezember 2026 · padbangers.com<br>
+    Grundlage: Phazerville (github.com/djphazer/O_C-Phazerville) und Temps Utile (github.com/mxmxmx/temps_utile-)
+  </div>
+
+  <h3 style="margin-top:12pt">Inhalt</h3>
+  <ol class="toc">
+    <li>Die Anzeige</li>
+    <li>Wie gezählt wird</li>
+    <li>O.R.N.8: Installation</li>
+    <li>O.R.N.8: Das Applet BeatCount</li>
+    <li>Temps Utile: Installation und Bedienung</li>
+    <li>Anwendungsbeispiele</li>
+    <li>Fehlersuche</li>
+    <li>Kurzreferenz</li>
+  </ol>
+</section>
+
+<!-- ============ 1 ANZEIGE ============ -->
+<h2 class="pb">1. Die Anzeige</h2>
+<p>Beide Module zeigen dieselben Informationen, nur unterschiedlich groß.</p>
+
+<h3>Der Zähler: Takt : Beat : Viertel</h3>
+<table>
+  <tr><th style="width:18%">Feld</th><th>Bedeutung</th></tr>
+  <tr><td>Takt</td><td>Der aktuelle Takt, ab 1. Das Feld ist immer mindestens drei Stellen breit, damit der Zähler beim Hochzählen nicht springt.</td></tr>
+  <tr><td>Beat</td><td>Der Schlag im Takt, von 1 bis zur Zahl der Beats pro Takt (Taktart).</td></tr>
+  <tr><td>Viertel</td><td>Das Viertel des aktuellen Beats, 1–4. In 4/4 sind das Sechzehntel. Bei weniger als 4 Clock-Pulsen pro Beat wird es aus dem gemessenen Tempo geschätzt.</td></tr>
+</table>
+<p>Alle Ziffern sind gleich breit. Die <b>1</b> hat deshalb einen Fuß und ein Fähnchen.</p>
+
+<h3>Die Phrasen-Kästchen</h3>
+<p>Vier kleine Kästchen stehen für je <b>8 Takte</b>, zusammen also 32 Takte.</p>
+<ul>
+  <li><b>Gefüllt:</b> Diese Phrase ist vorbei.</li>
+  <li><b>Blinkend:</b> In dieser Phrase bist du gerade.</li>
+  <li><b>Leer:</b> Diese Phrase kommt noch.</li>
+</ul>
+<p>Nach Takt 32 beginnen die Kästchen wieder von vorn. Vor dem ersten Clock sind alle vier leer, ebenso nach einem Reset oder Clock-Stopp.</p>
+<div class="box tip"><b>Tipp:</b> Wechselt das vierte Kästchen ins Blinken, beginnen die letzten 8 Takte des 32er-Blocks. Das ist der klassische Moment, um den nächsten Track vorzubereiten.</div>
+
+<figure class="fig">
+  <img src="tu-beatcounter.png" style="width:100%">
+  <figcaption><b>Temps Utile:</b> links die Phrasen-Kästchen, rechts der Zähler. Oben links wartet der Zähler auf den ersten Clock (1:1:1, alle Kästchen leer). Oben rechts Takt 5, die erste Phrase läuft. Unten links Takt 12, die zweite Phrase läuft. Unten rechts Takt 128, Beat 4.</figcaption>
+</figure>
+
+<!-- ============ 2 ZÄHLEN ============ -->
+<h2>2. Wie gezählt wird</h2>
+
+<h3>Clock und Auflösung (PPQN)</h3>
+<p>Der Zähler bekommt eine Clock und muss wissen, wie viele Pulse ein Viertel lang sind: die <b>PPQN</b> (pulses per quarter note).</p>
+<ul>
+  <li><b>Gängige Werte:</b> 24 PPQN für eine DIN-Sync- oder MIDI-artige Clock, 1 PPQN für einen Puls pro Viertel.</li>
+  <li><b>Wo du sie einstellst:</b> Auf dem O.R.N.8 gilt die PPQN aus dem globalen Clock Setup, auf dem Temps Utile <span class="k">beat: clocks/beat</span> im Conf-Menü.</li>
+  <li><b>Wenn sie nicht stimmt,</b> zählt der Zähler entsprechend zu schnell oder zu langsam. Das ist die häufigste Fehlerquelle.</li>
+</ul>
+
+<h3>Start und die Eins</h3>
+<p>Der <b>erste Clock-Puls</b> nach dem Einschalten, nach einem Reset oder nach einem Stopp ist immer die <b>Eins</b> (1:1:1). Danach zählt der Zähler weiter.</p>
+
+<h3>Reset</h3>
+<p>Ein Reset-Puls setzt den Zähler zurück: Der nächste Clock-Puls ist wieder die Eins.</p>
+<ul>
+  <li><b>Später Reset:</b> Kommt der Reset bis zu <b>5 ms nach</b> einem Clock-Puls, wird genau dieser Puls zur Eins. So stören leicht verzögerte Resets aus Sequencern oder Clock-Modulen nicht.</li>
+</ul>
+
+<h3>Stopp: zurück auf 1:1:1</h3>
+<p>Kommt eine Weile keine Clock mehr, gilt das als Stopp. Der Zähler springt auf <b>1:1:1</b>, alle Phrasen-Kästchen sind leer, und der nächste Clock ist wieder die Eins. So startet der Zähler mit deinem Sequencer neu, auch ohne Reset-Kabel.</p>
+<ul>
+  <li><b>Wartezeit:</b> das Vierfache des letzten Pulsabstands, mindestens aber <b>2 Sekunden</b>. Eine langsame Clock, etwa 1 PPQN bei 20 BPM, gilt deshalb nicht fälschlich als Stopp.</li>
+  <li><b>O.R.N.8:</b> Start und Stopp der internen Phazerville-Clock setzen den Zähler sofort auf 1:1:1.</li>
+</ul>
+
+<h3>Zählweise: Endlos oder Phrase</h3>
+<table>
+  <tr><th style="width:18%">Einstellung</th><th>Verhalten</th></tr>
+  <tr><td>Endlos</td><td>Der Takt zählt immer weiter: auf dem O.R.N.8 bis 992, auf dem Temps Utile bis 9984, danach wieder 1. Beide Grenzen sind Vielfache von 32, die Phrasen-Kästchen bleiben also im Raster.</td></tr>
+  <tr><td>Phrase</td><td>Der Takt läuft von 1 bis 32 und beginnt dann wieder bei 1. Die Taktnummer passt so immer zur Position im 32-Takt-Block.</td></tr>
+</table>
+
+<!-- ============ 3 ORN8 INSTALLATION ============ -->
+<h2 class="pb">3. O.R.N.8: Installation</h2>
+<p>BeatCount ist Teil der Padbangers-Firmware für O.R.N.8 / Ornament &amp; Crime mit <b>Teensy 4.1</b>. Sie basiert auf Phazerville v2.0.3 und enthält auch die App Octopus. Hardware mit Teensy 3.2 oder 4.0 wird nicht unterstützt.</p>
+<ol>
+  <li><b>Presets sichern:</b> mit der App <b>Backup / Restore</b>.</li>
+  <li><b>Flash-Modus starten:</b> Am Modul <b>Setup / About</b> öffnen, mit dem linken Encoder auf „Reflash“ gehen und drücken.</li>
+  <li><b>Flashen:</b> Den <a href="https://www.pjrc.com/teensy/loader.html">Teensy Loader</a> öffnen, die <span class="k">.hex</span>-Datei aus dem Release <span class="k">beatcount-1.0</span> hineinziehen, <b>Program</b> und danach <b>Reboot</b> klicken.</li>
+</ol>
+<div class="box"><b>Zurück zum Original:</b> das offizielle Phazerville-Release v2.0.3 auf dieselbe Weise flashen.</div>
+
+<!-- ============ 4 ORN8 APPLET ============ -->
+<h2>4. O.R.N.8: Das Applet BeatCount</h2>
+<p>BeatCount ist ein Applet für <b>Quadrants</b> und belegt einen Slot (64 × 64 Pixel). Du findest es in den Kategorien <i>Clocking</i> und <i>Utility</i> und wählst es aus wie jedes andere Applet.</p>
+
+<figure class="fig">
+  <img src="oc-beatcount.png" style="width:100%">
+  <figcaption><b>Oben:</b> vier Slots mit BeatCount in 4/4, 7/8, 12/8 und 13/16. Der rechte Slot wartet auf die Clock. <b>Unten:</b> das Applet-Menü, links beim Auswählen, rechts beim Bearbeiten von „Count“.</figcaption>
+</figure>
+
+<h3>Die Anzeige im Slot</h3>
+<table>
+  <tr><th style="width:22%">Bereich</th><th>Inhalt</th></tr>
+  <tr><td>Kopfzeile</td><td>„BeatCount“</td></tr>
+  <tr><td>Taktart (links oben)</td><td>Beats pro Takt (1–16) / Notenwert (2, 4, 8, 16), zum Beispiel <span class="k">7/8</span>. Hier stellst du die Taktart ein.</td></tr>
+  <tr><td>Phrasen-Kästchen (rechts oben)</td><td>Vier Kästchen zu je 8 Takten (Kapitel 1).</td></tr>
+  <tr><td>Beat-Kreise</td><td>Ein Kreis pro Beat. Der aktuelle Beat ist gefüllt und blitzt beim Beginn kurz größer auf, Beat 1 trägt einen Punkt. Bis 8 Beats stehen die Kreise in einer Reihe, darüber auf zwei Reihen verteilt: 12 = 6 + 6, 13 = 7 + 6, 16 = 8 + 8.</td></tr>
+  <tr><td>Zähler (unten)</td><td>Takt : Beat : Viertel. Ab 10 Beats pro Takt werden die Ziffern etwas schmaler.</td></tr>
+</table>
+
+<h3>Bedienung im Slot</h3>
+<table>
+  <tr><th style="width:30%">Aktion</th><th>Wirkung</th></tr>
+  <tr><td>Encoder drehen</td><td>Cursor zwischen Beats pro Takt und Notenwert bewegen.</td></tr>
+  <tr><td>Encoder drücken</td><td>Wert bearbeiten. Drehen ändert den Wert, nochmal drücken beendet die Bearbeitung.</td></tr>
+  <tr><td>Slot-Taste während des Bearbeitens</td><td><b>Zähler neu starten:</b> Der nächste Clock ist die Eins. Die Bearbeitung endet.</td></tr>
+  <tr><td>Doppeldruck auf die Slot-Taste</td><td>Applet-Menü öffnen (siehe unten).</td></tr>
+</table>
+<p>Der <b>Notenwert</b> legt fest, was ein Beat ist. In 7/8 ist ein Beat ein Achtel, ein Takt hat also sieben Achtel. Die PPQN bezieht sich immer auf Viertel: Bei 24 PPQN ist ein Achtel 12 Pulse lang, ein Sechzehntel 6.</p>
+
+<h3>Das Applet-Menü</h3>
+<p>Ein Doppeldruck auf die Slot-Taste öffnet die Menüseite des Slots. Dort stehen Eingänge, Ausgänge und die zusätzlichen Einstellungen von BeatCount.</p>
+<table>
+  <tr><th style="width:16%">Feld</th><th style="width:16%">Standard</th><th>Funktion</th></tr>
+  <tr><td>Clock</td><td>T1</td><td>Clock-Eingang. Wählbar wie bei jedem Applet.</td></tr>
+  <tr><td>Reset</td><td>T2</td><td>Reset-Eingang (Kapitel 2).</td></tr>
+  <tr><td>C1, C2</td><td>–</td><td>CV-Eingänge, werden von BeatCount nicht benutzt.</td></tr>
+  <tr><td>A: Beats</td><td></td><td>Beat-Clock: Trigger im Takt der Beats, multipliziert oder geteilt nach „Rate“.</td></tr>
+  <tr><td>B: Bar</td><td></td><td>Trigger auf jede <b>Eins</b> (Taktbeginn).</td></tr>
+  <tr><td>Rate</td><td>x1</td><td>Faktor für Ausgang A: <span class="k">x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16</span>. Nach rechts drehen macht ihn schneller.</td></tr>
+  <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endlos, <span class="k">Phr</span> = Phrase (1–32 Takte, Kapitel 2).</td></tr>
+</table>
+<h4>Mehr zu Ausgang A</h4>
+<ul>
+  <li><b>Unabhängig von der Anzeige:</b> Die Rate ändert nur den Ausgang, nicht den Zähler.</li>
+  <li><b>Bezug:</b> Die Rate bezieht sich auf den gezählten Beat, also den Notenwert der Taktart. In 7/8 gibt <span class="k">x1</span> Achtel aus, <span class="k">x2</span> Sechzehntel.</li>
+  <li><b>Multiplizieren</b> braucht genug Clock-Pulse pro Beat. Für <span class="k">x4</span> sind es mindestens 4. Bei einer gröberen Clock gibt BeatCount die nächstmögliche Rate aus. Bei 1 PPQN ist das jeder Puls.</li>
+  <li><b>Teilen</b> zählt Beats seit dem letzten Start oder Reset, auch über Taktgrenzen hinweg. <span class="k">/3</span> in 4/4 feuert auf Beat 1, 4, 7, 10 … Nach Reset oder Stopp beginnt die Teilung wieder auf der Eins.</li>
+</ul>
+
+<h3>Welche Clock gezählt wird</h3>
+<ul>
+  <li><b>Pulse am Clock-Eingang</b> (Standard T1) haben Vorrang. BeatCount zählt sie direkt, mit der <b>PPQN aus dem Clock Setup</b>.</li>
+  <li><b>Interne Clock:</b> Kommen 2 Sekunden lang keine Pulse am Clock-Eingang und läuft die interne Phazerville-Clock, zählt BeatCount deren Takt mit. Das Tempo kommt dann direkt aus der internen Clock.</li>
+  <li><b>Zurück auf 1:1:1</b> geht es, wenn die interne Clock startet oder stoppt und wenn BeatCount zwischen Clock-Eingang und interner Clock wechselt.</li>
+</ul>
+
+<h3>PPQN im Clock Setup einstellen</h3>
+<ol>
+  <li><b>Clock Setup öffnen:</b> Die Slot-Tasten <b>A und B gleichzeitig</b> drücken.</li>
+  <li><b>PPQN finden:</b> In der obersten Zeile stehen Clock-Status, Tempo und der Sync-Eingang mit der PPQN dahinter, zum Beispiel <span class="k">T1/4</span>. Die Zahl nach dem Schrägstrich ist die PPQN.</li>
+  <li><b>Ändern:</b> Mit dem Encoder auf diese Zahl gehen, drücken, drehen und wieder drücken.</li>
+  <li><b>Schließen:</b> A und B erneut gleichzeitig drücken.</li>
+</ol>
+<div class="box warn"><b>Ab Werk stehen dort 4 PPQN.</b> Bekommt T1 einen Puls pro Viertel, stelle <span class="k">/1</span> ein, bei einer 24-PPQN-Clock <span class="k">/24</span>. Stimmt der Wert nicht, zählt BeatCount zu langsam oder zu schnell. Ein häufiges Zeichen dafür: 1:1 bleibt lange stehen, und der Zähler wirkt stark verzögert.</div>
+
+<h3>Einstellungen speichern</h3>
+<p>Taktart, Rate, Count, die Eingänge und die PPQN aus dem Clock Setup werden mit dem <b>Quadrants-Preset</b> gespeichert:</p>
+<ol>
+  <li><b>Config-Menü öffnen:</b> Taste <b>B lange drücken</b>. Die erste Seite ist Laden/Speichern.</li>
+  <li><b>Speichern wählen:</b> Auf <b>Save</b> gehen und den Encoder drücken.</li>
+  <li><b>Preset-Platz wählen:</b> Encoder drehen, dann zum Speichern drücken.</li>
+</ol>
+
+<h3>Ein- und Ausgänge</h3>
+<table>
+  <tr><th style="width:16%"></th><th>1 (A)</th><th>2 (B)</th></tr>
+  <tr><td>TRIG</td><td>Clock</td><td>Reset</td></tr>
+  <tr><td>CV</td><td>–</td><td>–</td></tr>
+  <tr><td>OUT</td><td>Beat-Clock (Rate)</td><td>Trigger auf jede Eins</td></tr>
+</table>
+
+<!-- ============ 5 TEMPS UTILE ============ -->
+<h2 class="pb">5. Temps Utile: Installation und Bedienung</h2>
+<p>Auf dem Temps Utile ist der Beat Counter die erste Seite des Bildschirmschoners der <b>Padbangers Edition</b>. Er ist ab Version 1.1 auf dem Stand dieses Handbuchs: Er springt beim Clock-Stopp zurück und kennt die Zählweise „phrase“.</p>
+
+<h3>Installation</h3>
+<ol>
+  <li>Den <a href="https://www.pjrc.com/teensy/loader.html">Teensy Loader</a> installieren.</li>
+  <li><span class="k">utile_temps_padbangers1.1.hex</span> im Teensy Loader öffnen.</li>
+  <li>Den Teensy per USB verbinden und seinen Programmier-Taster drücken.</li>
+  <li>Der Startbildschirm zeigt danach <b>padbangers 1.1</b>.</li>
+</ol>
+<div class="box"><b>Update von 1.0:</b> Gespeicherte Einstellungen bleiben erhalten. Die neue Einstellung <span class="k">beat: count</span> steht danach auf <span class="k">endless</span>. Die Kalibrierung bleibt ebenfalls erhalten.</div>
+
+<h3>Den Beat Counter aufrufen</h3>
+<ul>
+  <li><b>Automatisch:</b> Nach 25 Sekunden ohne Bedienung erscheint der Bildschirmschoner.</li>
+  <li><b>Direkt:</b> <b>UP</b> einmal drücken öffnet die Tempo-Seite mit einem kleinen Zähler. Ein zweiter Druck auf UP springt direkt in den Bildschirmschoner.</li>
+  <li><b>Seiten wechseln:</b> Den <b>linken Encoder</b> drehen schaltet zwischen Beat Counter und Ausgangsübersicht um.</li>
+</ul>
+
+<h3>Clock und Reset</h3>
+<ul>
+  <li><b>Clock:</b> Der Beat Counter folgt der Clock-Quelle von <b>Kanal 1</b>: TR1, TR2 oder die interne Clock.</li>
+  <li><b>Reset:</b> Zurückgesetzt wird über den Reset von Kanal 1. Dazu muss <span class="k">reset/mute</span> auf <span class="k">RST1</span> oder <span class="k">RST2</span> stehen. Ab Werk steht er auf <span class="k">-</span>, also ohne Reset.</li>
+  <li><b>Linker Taster (Sync):</b> setzt den Zähler ebenfalls zurück.</li>
+  <li><b>Interne Clock:</b> Sie gibt einen Puls pro Beat aus und läuft immer. Mit ihr gibt es deshalb keinen Stopp.</li>
+</ul>
+
+<h3>Das Conf-Menü</h3>
+<p><b>Rechten Encoder lange drücken</b> öffnet das Einstellungsmenü. Mit dem linken Encoder blätterst du zur Seite <b>Conf</b>. Mit dem rechten Encoder wählst du eine Zeile: Drücken bearbeitet sie, Drehen ändert den Wert. <b>DOWN</b> schließt das Menü.</p>
+<table>
+  <tr><th style="width:26%">Einstellung</th><th style="width:16%">Standard</th><th>Funktion</th></tr>
+  <tr><td><span class="k">TR1 global div</span></td><td>-</td><td>Teilt die Clock an TR1 vor allen Kanälen: <span class="k">24PPQ</span>, <span class="k">48PPQ</span>, <span class="k">96PPQ</span> machen daraus einen Puls pro Viertel. Wird über den Reset an TR2 zurückgesetzt.</td></tr>
+  <tr><td><span class="k">TR1 master</span></td><td>no</td><td>Original-Einstellung des Temps Utile, nicht Teil des Beat Counters.</td></tr>
+  <tr><td><span class="k">beat: clocks/beat</span></td><td>24</td><td>Clock-Pulse pro Beat: 1, 2, 3, 4, 6, 8, 12, 16, 24, 48, 96.</td></tr>
+  <tr><td><span class="k">beat: beats/bar</span></td><td>4</td><td>Beats pro Takt, 1–16.</td></tr>
+  <tr><td><span class="k">beat: count</span></td><td>endless</td><td><span class="k">endless</span> oder <span class="k">phrase</span> (1–32 Takte, Kapitel 2).</td></tr>
+</table>
+<div class="box warn"><b>Nicht doppelt teilen:</b> Läuft deine Clock mit 24 PPQN, stelle <b>entweder</b> <span class="k">beat: clocks/beat = 24</span> ein <b>oder</b> <span class="k">TR1 global div = 24PPQ</span> zusammen mit <span class="k">clocks/beat = 1</span>. Beides zusammen teilt doppelt, und der Zähler läuft 24-mal zu langsam.</div>
+<p><b>Speichern:</b> Die Conf-Einstellungen werden mit dem Preset gespeichert. Blättere im Einstellungsmenü zur Seite <b>Save</b>, wähle mit dem rechten Encoder einen Platz und halte den rechten Encoder gedrückt.</p>
+
+<!-- ============ 6 BEISPIELE ============ -->
+<h2>6. Anwendungsbeispiele</h2>
+
+<h3>Eine Clock, zwei Zähler</h3>
+<p>Eine Master-Clock mit 24 PPQN und Reset, zum Beispiel die Befaco Ark, treibt beide Module.</p>
+<ol>
+  <li><b>Temps Utile:</b> Clock an TR1, Reset an TR2. Im Conf-Menü <span class="k">TR1 global div = 24PPQ</span>, <span class="k">beat: clocks/beat = 1</span>, <span class="k">beat: beats/bar = 4</span>. In Kanal 1 <span class="k">clock src = TR1</span> und <span class="k">reset/mute = RST2</span>.</li>
+  <li><b>O.R.N.8:</b> Kanal 1 des Temps Utile (Viertel) an T1, den Reset der Master-Clock zusätzlich an T2. Im Clock Setup die PPQN auf <span class="k">/1</span> stellen.</li>
+  <li><b>Ergebnis:</b> Beide Zähler starten mit der Master-Clock auf der Eins, zeigen dieselbe Position und springen beim Stopp auf 1:1:1.</li>
+</ol>
+<div class="box tip"><b>Variante:</b> Bekommt T1 des O.R.N.8 die 24-PPQN-Clock direkt, zum Beispiel über einen Mult, stelle im Clock Setup <span class="k">/24</span> ein.</div>
+
+<h3>Phrase Mixing</h3>
+<p>Count auf <b>Phrase</b> stellen. Der Zähler läuft dann 1–32, und die Kästchen zeigen die vier 8-Takt-Phrasen. Beginnt das vierte Kästchen zu blinken, hast du noch 8 Takte bis zum nächsten Block.</p>
+
+<h3>Ungerade Taktarten</h3>
+<p>Für 7/8 auf dem O.R.N.8 die Taktart auf 7/8 stellen. Ausgang B gibt jede Eins aus, Ausgang A mit <span class="k">x1</span> jedes Achtel und mit <span class="k">x2</span> jedes Sechzehntel. Die Beat-Kreise zeigen sieben Achtel in einer Reihe.</p>
+
+<h3>Wechsel im Takt</h3>
+<p>Ausgang B (jede Eins) an den Reset eines Sequencers legen, damit er jeden Takt neu startet. Ausgang A mit <span class="k">/4</span> oder <span class="k">/8</span> kann langsame Wechsel auslösen, etwa einen Zufallswert oder einen Mute.</p>
+
+<!-- ============ 7 FEHLERSUCHE ============ -->
+<h2 class="pb">7. Fehlersuche</h2>
+<table>
+  <tr><th style="width:34%">Problem</th><th>Ursache und Lösung</th></tr>
+  <tr><td>Der Zähler läuft zu langsam, 1:1 bleibt lange stehen</td><td>Die PPQN ist zu hoch eingestellt. O.R.N.8: Clock Setup (A+B), Wert nach dem Schrägstrich, ab Werk 4. Temps Utile: <span class="k">beat: clocks/beat</span>.</td></tr>
+  <tr><td>Der Zähler läuft zu schnell</td><td>Die PPQN ist zu niedrig eingestellt, siehe oben.</td></tr>
+  <tr><td>Der Temps Utile zählt 24-mal zu langsam</td><td><span class="k">TR1 global div</span> und <span class="k">clocks/beat</span> teilen beide. Nur eines von beiden benutzen.</td></tr>
+  <tr><td>Die Eins liegt daneben</td><td>Einen Reset von der Master-Clock an den Reset-Eingang legen (O.R.N.8: T2; Temps Utile: TR2 mit <span class="k">reset/mute = RST2</span>).</td></tr>
+  <tr><td>Temps Utile: Der Reset wirkt nicht</td><td>Bei Kanal 1 steht <span class="k">reset/mute</span> auf <span class="k">-</span>. Auf <span class="k">RST1</span> oder <span class="k">RST2</span> stellen.</td></tr>
+  <tr><td>Der Zähler springt mitten im Stück auf 1:1:1</td><td>Die Clock hatte eine Lücke von mehr als 2 Sekunden bzw. mehr als dem Vierfachen des letzten Pulsabstands. Kabel und Clock-Quelle prüfen.</td></tr>
+  <tr><td>Die Viertel springen bei langsamer Clock</td><td>Bei weniger als 4 Pulsen pro Beat werden die Viertel geschätzt. Mit einer feineren Clock werden sie exakt.</td></tr>
+  <tr><td>Einstellungen sind nach dem Neustart weg</td><td>Preset speichern (O.R.N.8: B lange drücken → Save; Temps Utile: Einstellungsmenü → Save).</td></tr>
+</table>
+
+<!-- ============ 8 KURZREFERENZ ============ -->
+<h2 class="pb">8. Kurzreferenz</h2>
+<h3>O.R.N.8 – BeatCount</h3>
+<table>
+  <tr><th style="width:36%">Aktion</th><th>Wirkung</th></tr>
+  <tr><td>Encoder drehen / drücken</td><td>Cursor bewegen (Beats, Notenwert) / bearbeiten</td></tr>
+  <tr><td>Slot-Taste beim Bearbeiten</td><td>Zähler neu starten (nächster Clock = 1)</td></tr>
+  <tr><td>Doppeldruck Slot-Taste</td><td>Applet-Menü: Clock, Reset, Rate, Count</td></tr>
+  <tr><td>A + B gleichzeitig</td><td>Clock Setup (PPQN, interne Clock)</td></tr>
+  <tr><td>B lang</td><td>Config-Menü (Preset speichern)</td></tr>
+  <tr><td>Eingänge</td><td>T1 Clock, T2 Reset (änderbar)</td></tr>
+  <tr><td>Ausgänge</td><td>A Beat-Clock × Rate, B jede Eins</td></tr>
+</table>
+<h3>Temps Utile – Beat Counter</h3>
+<table>
+  <tr><th style="width:36%">Aktion</th><th>Wirkung</th></tr>
+  <tr><td>UP, UP</td><td>Tempo-Seite, dann Bildschirmschoner</td></tr>
+  <tr><td>Linker Encoder (im Bildschirmschoner)</td><td>Beat Counter ↔ Ausgangsübersicht</td></tr>
+  <tr><td>Linker Taster</td><td>Zähler zurücksetzen</td></tr>
+  <tr><td>Rechter Encoder lang</td><td>Einstellungsmenü, Seite Conf: clocks/beat, beats/bar, count</td></tr>
+  <tr><td>Clock / Reset</td><td>wie Kanal 1 (clock src, reset/mute)</td></tr>
+</table>
+<h3>Beide</h3>
+<table>
+  <tr><td style="width:36%">Anzeige</td><td>Takt : Beat : Viertel, 4 Phrasen-Kästchen à 8 Takte</td></tr>
+  <tr><td>Stopp</td><td>keine Clock für 4 × Pulsabstand, mindestens 2 s → 1:1:1</td></tr>
+  <tr><td>Reset</td><td>nächster Clock = Eins; Reset bis 5 ms nach dem Clock zählt diesen Clock</td></tr>
+  <tr><td>Zählweise</td><td>endlos oder Phrase (1–32)</td></tr>
+</table>
+
+</body>
+</html>
