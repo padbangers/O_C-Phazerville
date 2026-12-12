@@ -25,9 +25,11 @@
 // pulse after a pause and a clock timeout all go back to 1:1:1.
 // Reset on trigger 2 by default.
 // Page 1 (cursor on the time signature): the counter. Page 2 (cursor further
-// right): the beat clock rate on Out A (x8 ... /16, default x1, independent of
-// the time signature) and the count mode (endless, or phrase: 1..32 bars, then
-// 1 again). Out B: trigger on every downbeat.
+// right): the two outputs and the count mode (endless, or phrase: 1..32 bars,
+// then 1 again). Each output is either RST, a trigger when the count starts
+// again at 1:1:1 (first clock after a reset, a stop or power-up), or the beat
+// clock, multiplied or divided (/16 ... x8, independent of the time signature).
+// Defaults: Out A x1, Out B RST.
 //
 // The counter and drawing code below is constexpr where it can be, and checked
 // at compile time by the static_asserts at the end of the beatcount namespace.
@@ -73,6 +75,7 @@ enum Event : uint8_t {
   EVENT_BEAT = 1,
   EVENT_BAR = 2,
   EVENT_CLOCK = 4,  // every counted clock pulse
+  EVENT_RESTART = 8, // the count starts again at 1:1:1
 };
 
 // Beat clock output: the beat multiplied or divided, independent of the time
@@ -81,6 +84,24 @@ static constexpr int8_t kOutRatio[] = { 8, 6, 4, 3, 2, 1, -2, -3, -4, -6, -8, -1
 static constexpr int kOutRatioCount = sizeof(kOutRatio) / sizeof(kOutRatio[0]);
 static constexpr int kOutRatioX1 = 5;  // index of x1
 static_assert(kOutRatio[kOutRatioX1] == 1, "kOutRatioX1 must point at x1");
+
+// Output setting: an index into kOutRatio, or kOutRst. In the UI the choices
+// run RST, /16, /8 ... x1 ... x8: turning right goes faster.
+static constexpr int kOutRst = kOutRatioCount;
+static constexpr int kOutChoices = kOutRatioCount + 1;
+constexpr int OutPosition(int out) { return out == kOutRst ? 0 : kOutRatioCount - out; }
+constexpr int StepOut(int out, int direction) {
+  int pos = OutPosition(out) + direction;
+  pos = pos < 0 ? 0 : (pos > kOutChoices - 1 ? kOutChoices - 1 : pos);
+  return pos == 0 ? kOutRst : kOutRatioCount - pos;
+}
+// Stored settings (4 bits each). Out A keeps the kOutRatio index of earlier
+// versions; Out B stores 0 for its default RST.
+constexpr int SaveOutB(int out) { return out == kOutRst ? 0 : out + 1; }
+constexpr int LoadOut(int stored, bool out_b) {
+  if (out_b) return stored == 0 ? kOutRst : (stored - 1 < kOutRatioCount ? stored - 1 : kOutRst);
+  return stored <= kOutRst ? stored : kOutRatioX1;
+}
 
 struct Counter {
   int beats = 4;          // numerator
@@ -148,7 +169,7 @@ struct Counter {
         // the reset arrived just after the clock: that clock was the downbeat
         const bool already = bar == 0 && beat == 0 && sub == 0;
         Downbeat();
-        if (!already) events |= EVENT_BAR | EVENT_BEAT;
+        if (!already) events |= EVENT_BAR | EVENT_BEAT | EVENT_RESTART;
       } else {
         armed = true;
       }
@@ -160,7 +181,7 @@ struct Counter {
       ticks_since_clock = 0;
       if (armed || !started) {
         Downbeat();
-        events |= EVENT_BAR | EVENT_BEAT;
+        events |= EVENT_BAR | EVENT_BEAT | EVENT_RESTART;
       } else if (++sub >= pulses_per_beat) {
         sub = 0;
         ++total_beats;
@@ -191,13 +212,15 @@ private:
 // Multiplying counts clock pulses inside the beat, so it needs a clock at least
 // as fine as the factor (e.g. x4 needs 4 pulses per beat); a coarser clock gives
 // the closest possible rate. Dividing counts beats since the last reset/start.
+// RST fires when the count starts again.
 struct OutRule {
-  enum Kind : uint8_t { PULSES, BEATS };
+  enum Kind : uint8_t { PULSES, BEATS, RESTART };
   uint8_t kind = BEATS;
   uint8_t n = 1;
 
   static constexpr OutRule From(int ratio_idx, int pulses_per_beat) {
     OutRule r;
+    if (ratio_idx == kOutRst) { r.kind = RESTART; return r; }
     if (ratio_idx < 0 || ratio_idx >= kOutRatioCount) ratio_idx = kOutRatioX1;
     const int ratio = kOutRatio[ratio_idx];
     if (ratio > 0) {
@@ -212,6 +235,7 @@ struct OutRule {
   }
 
   constexpr bool Fire(const Counter &c, uint8_t events) const {
+    if (kind == RESTART) return events & EVENT_RESTART;
     if (kind == PULSES) return (events & EVENT_CLOCK) && c.sub % n == 0;
     return (events & EVENT_BEAT) && c.total_beats % n == 0;
   }
@@ -397,10 +421,13 @@ constexpr Counter Clocks(Counter c, int n, int gap = 200) {
   while (n-- > 0) { c.Tick(true, false); c = Idle(c, gap); }
   return c;
 }
-// beat/bar events of the next clock, without EVENT_CLOCK
-constexpr uint8_t NextClock(Counter c) { return c.Tick(true, false) & ~EVENT_CLOCK; }
+// beat/bar events of the next clock (or reset), without EVENT_CLOCK and EVENT_RESTART
+constexpr uint8_t kBeatBar = EVENT_BEAT | EVENT_BAR;
+constexpr uint8_t NextClock(Counter c) { return c.Tick(true, false) & kBeatBar; }
+constexpr bool RestartsOnNextClock(Counter c) { return c.Tick(true, false) & EVENT_RESTART; }
 constexpr Counter Reset(Counter c) { c.Tick(false, true); return c; }
-constexpr uint8_t ResetEvents(Counter c) { return c.Tick(false, true); }
+constexpr uint8_t ResetEvents(Counter c) { return c.Tick(false, true) & kBeatBar; }
+constexpr bool RestartsOnReset(Counter c) { return c.Tick(false, true) & EVENT_RESTART; }
 constexpr Counter ShrinkBeats(Counter c, int beats) { c.SetBeats(beats); return c; }
 constexpr Counter Stopped(Counter c) { c.Stop(); return c; }
 constexpr bool At(const Counter &c, int bar, int beat) { return c.started && c.bar == bar && c.beat == beat; }
@@ -445,7 +472,7 @@ static_assert(At(Clocks(k58, 11), 1, 0), "5/8: then the next bar");
 // reset
 static_assert(At(Clocks(Idle(Reset(Clocks(Make(3), 2)), 500), 1), 0, 0), "a late reset makes the next clock the downbeat");
 static_assert(At(Idle(Reset(Clocks(Make(3), 2)), 500), 0, 1), "... and changes nothing before it");
-static_assert([] { Counter c = Clocks(k44, 3); return c.Tick(true, true) & ~EVENT_CLOCK; }() == (EVENT_BAR | EVENT_BEAT),
+static_assert([] { Counter c = Clocks(k44, 3); return c.Tick(true, true) & kBeatBar; }() == (EVENT_BAR | EVENT_BEAT),
               "reset and clock together: that clock is the downbeat");
 // reset ~2.4 ms after the clock of 1:3: that clock was the downbeat
 constexpr Counter kLate = Idle(Clocks(k44, 3, 0), 40);
@@ -506,6 +533,32 @@ static_assert(FiresOnNextClock(Clocks(Make(4, 2), 4)), "/2: beat 3 does");
 static_assert(FiresOnNextClock(Idle(Reset(Clocks(Make(4, 2), 3)), 500)), "/2: a reset on beat 2 starts the division again on the downbeat");
 static_assert(OutRule::From(-1, 24).kind == OutRule::PULSES && OutRule::From(-1, 24).n == 24, "bad index: x1");
 
+// RST: a trigger only when the count starts again at 1:1:1
+static_assert(RestartsOnNextClock(k44), "RST: first clock after power-up");
+static_assert(!RestartsOnNextClock(Clocks(k44, 1)) && !RestartsOnNextClock(Clocks(k44, 4)), "RST: not on later beats and bars");
+static_assert(!RestartsOnNextClock(Clocks(Make(1, 1, kPhraseCycleBars), kPhraseCycleBars, 0)), "RST: not when the phrase count wraps");
+static_assert(RestartsOnNextClock(Idle(Reset(Clocks(k44, 2)), 500)), "RST: first clock after a reset");
+static_assert(RestartsOnNextClock(NearStop(Clocks(k44, 3), 0)), "RST: first clock after a stop");
+static_assert(RestartsOnNextClock(Stopped(Clocks(k44, 3))), "RST: first clock after the transport stops");
+static_assert(RestartsOnReset(kLate), "RST: reset just after a clock");
+static_assert(!RestartsOnReset(Idle(Clocks(k44, 1, 0), 10)), "RST: late reset on the downbeat, no second trigger");
+static_assert(Fires(Make(4, 24), OutRule::From(kOutRst, 24), 96 * 3) == 1, "RST: once over three bars");
+
+// output choices: RST, /16 ... x8, turning right goes faster
+static_assert(StepOut(kOutRatioX1, 1) == RatioIndex(2) && StepOut(kOutRatioX1, -1) == RatioIndex(-2), "x1 sits between /2 and x2");
+static_assert(StepOut(RatioIndex(-16), -1) == kOutRst && StepOut(kOutRst, -1) == kOutRst, "RST is the leftmost choice");
+static_assert(StepOut(kOutRst, 1) == RatioIndex(-16), "... next to /16");
+static_assert(StepOut(RatioIndex(8), 1) == RatioIndex(8), "x8 is the rightmost choice");
+constexpr bool OutStorage() {
+  for (int out = 0; out < kOutChoices; ++out) {
+    if (LoadOut(out, false) != out || LoadOut(SaveOutB(out), true) != out) return false;
+    if (out > 15 || SaveOutB(out) > 15) return false;
+  }
+  return true;
+}
+static_assert(OutStorage(), "both outputs are saved and loaded in 4 bits");
+static_assert(LoadOut(0, true) == kOutRst, "Out B in a preset of an earlier version: RST");
+
 // phrase boxes: count the filled ones
 struct Recorder {
   int filled = 0;
@@ -543,7 +596,8 @@ public:
   enum Cursor {
     BEATS,      // page 1: time signature
     NOTE,
-    OUT_RATE,   // page 2: beat clock rate on Out A
+    OUT_A,      // page 2: outputs
+    OUT_B,
     COUNT_MODE, //         endless or phrase count
     CURSOR_LAST = COUNT_MODE
   };
@@ -576,10 +630,10 @@ private:
   int cursor = 0;
   int beats = 4;
   int note_idx = 1;
-  int out_ratio = beatcount::kOutRatioX1;
+  int out[2] = { beatcount::kOutRatioX1, beatcount::kOutRst }; // kOutRatio index or kOutRst
   bool phrase = false;   // count 1..32 bars, then 1 again
-  // clock resolution and beat clock rule for external clock [0] and internal clock [1]
-  struct Timing { int ppb = 1; beatcount::OutRule rule; };
+  // clock resolution and output rules for external clock [0] and internal clock [1]
+  struct Timing { int ppb = 1; beatcount::OutRule rule[2]; };
   Timing timing[2];
   uint8_t last_state = 0;
   bool last_gate = false;
@@ -601,7 +655,8 @@ FLASHMEM void BeatCount::Start() {
   // default inputs: trigger 1 = clock, trigger 2 = reset (changeable on the config page)
   HS::trigmap[io_offset].SetGateInput(0);
   HS::trigmap[io_offset + 1].SetGateInput(1);
-  out_ratio = beatcount::kOutRatioX1;
+  out[0] = beatcount::kOutRatioX1;
+  out[1] = beatcount::kOutRst;
   phrase = false;
   counter = beatcount::Counter();
   ApplySettings();
@@ -632,8 +687,8 @@ FLASHMEM void BeatCount::Controller() {
   const bool clock = internal ? HS::clock_m.Tock(ClockManager::MIDI_CLOCK) : ext;
   const uint8_t events = counter.Tick(clock, Clock(1));
   if (events) {
-    if (t.rule.Fire(counter, events)) ClockOut(0);
-    if (events & beatcount::EVENT_BAR) ClockOut(1);
+    if (t.rule[0].Fire(counter, events)) ClockOut(0);
+    if (t.rule[1].Fire(counter, events)) ClockOut(1);
   }
 }
 
@@ -655,7 +710,7 @@ FLASHMEM void BeatCount::View() {
   const bool blink_on = (HS::get_tick() / (HEMISPHERE_CLOCK_TICKS * 250)) & 1;
   beatcount::DrawPhrases(p, 36, 13, counter.bar, counter.started, blink_on);
 
-  if (cursor >= OUT_RATE) {
+  if (cursor >= OUT_A) {
     DrawSettings();
     return;
   }
@@ -666,22 +721,29 @@ FLASHMEM void BeatCount::View() {
 
 // Page 2: the output and count settings, with the running count as text below
 FLASHMEM void BeatCount::DrawSettings() {
-  const int ratio = beatcount::kOutRatio[out_ratio];
-  gfxPrint(1, 26, "Out A");
-  gfxPos(43, 26);
-  gfxStartCursor();
-  gfxPrint(ratio > 0 ? "x" : "/");
-  gfxPrint(ratio > 0 ? ratio : -ratio);
-  gfxEndCursor(cursor == OUT_RATE);
+  for (int ch = 0; ch < 2; ++ch) {
+    const int y = 24 + ch * 10;
+    gfxPrint(1, y, ch ? "Out B" : "Out A");
+    gfxPos(43, y);
+    gfxStartCursor();
+    if (out[ch] == beatcount::kOutRst) {
+      gfxPrint("RST");
+    } else {
+      const int ratio = beatcount::kOutRatio[out[ch]];
+      gfxPrint(ratio > 0 ? "x" : "/");
+      gfxPrint(ratio > 0 ? ratio : -ratio);
+    }
+    gfxEndCursor(cursor == OUT_A + ch);
+  }
 
-  gfxPrint(1, 37, "Count");
-  gfxPos(43, 37);
+  gfxPrint(1, 44, "Count");
+  gfxPos(43, 44);
   gfxStartCursor();
   gfxPrint(phrase ? "Phr" : "End");
   gfxEndCursor(cursor == COUNT_MODE);
-  SetLabel(cursor == OUT_RATE ? "Beat clock" : "End/32 bar");
+  SetLabel(cursor == COUNT_MODE ? "End/32 bar" : "RST/rate");
 
-  gfxPos(1, 52);
+  gfxPos(1, 55);
   gfxPrint(counter.bar + 1);
   gfxPrint(":");
   gfxPrint(counter.beat + 1);
@@ -707,9 +769,10 @@ FLASHMEM void BeatCount::OnEncoderMove(int direction) {
     case NOTE:
       note_idx = constrain(note_idx + direction, 0, beatcount::kNoteCount - 1);
       break;
-    case OUT_RATE:
-      // turning right = faster
-      out_ratio = constrain(out_ratio - direction, 0, beatcount::kOutRatioCount - 1);
+    case OUT_A:
+    case OUT_B:
+      // RST, /16 ... x8: turning right = faster
+      out[cursor - OUT_A] = beatcount::StepOut(out[cursor - OUT_A], direction);
       break;
     case COUNT_MODE:
       phrase = direction > 0;
@@ -722,16 +785,18 @@ FLASHMEM uint64_t BeatCount::OnDataRequest() {
   uint64_t data = 0;
   Pack(data, PackLocation {0, 4}, beats - 1);
   Pack(data, PackLocation {4, 2}, note_idx);
-  Pack(data, PackLocation {9, 4}, out_ratio);
+  Pack(data, PackLocation {9, 4}, out[0]);
   Pack(data, PackLocation {13, 1}, phrase);
+  Pack(data, PackLocation {14, 4}, beatcount::SaveOutB(out[1]));
   return data;
 }
 
 FLASHMEM void BeatCount::OnDataReceive(uint64_t data) {
   beats = Unpack(data, PackLocation {0, 4}) + 1;
   note_idx = constrain((int)Unpack(data, PackLocation {4, 2}), 0, beatcount::kNoteCount - 1);
-  out_ratio = constrain((int)Unpack(data, PackLocation {9, 4}), 0, beatcount::kOutRatioCount - 1);
+  out[0] = beatcount::LoadOut(Unpack(data, PackLocation {9, 4}), false);
   phrase = Unpack(data, PackLocation {13, 1});
+  out[1] = beatcount::LoadOut(Unpack(data, PackLocation {14, 4}), true);
   counter.Arm();
   ApplySettings();
 }
@@ -742,10 +807,10 @@ FLASHMEM void BeatCount::SetHelp() {
   help[HELP_DIGITAL2] = "Reset";
   help[HELP_CV1]      = "";
   help[HELP_CV2]      = "";
-  help[HELP_OUT1]     = "Beats";
-  help[HELP_OUT2]     = "Bar";
+  help[HELP_OUT1]     = "Clk/RST";
+  help[HELP_OUT2]     = "Clk/RST";
   help[HELP_EXTRA1]   = "Aux: restart count";
-  help[HELP_EXTRA2]   = "Page 2: Out A, Count";
+  help[HELP_EXTRA2]   = "Page 2: outs, count";
   //                    "---------------------" <-- Extra text size guide
 }
 
@@ -759,10 +824,10 @@ FLASHMEM void BeatCount::ApplySettings() {
     beatcount::PulsesPerBeat(MIDI_OUT_PPQN, note),
   };
   for (int i = 0; i < 2; ++i) {
-    const beatcount::OutRule rule = beatcount::OutRule::From(out_ratio, ppb[i]);
-    if (timing[i].ppb != ppb[i] || timing[i].rule != rule) {
-      timing[i].rule = rule;
-      timing[i].ppb = ppb[i];
+    timing[i].ppb = ppb[i];
+    for (int ch = 0; ch < 2; ++ch) {
+      const beatcount::OutRule rule = beatcount::OutRule::From(out[ch], ppb[i]);
+      if (timing[i].rule[ch] != rule) timing[i].rule[ch] = rule;
     }
   }
   counter.SetBeats(beats);
