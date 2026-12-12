@@ -1,33 +1,40 @@
 // Desktop preview of the BeatCount applet, drawn with the firmware's weegfx
-// library and BeatCountCore.h.
-//   preview out.ppm          overview: four slots (64x64 each) and the applet menu
+// library and the counter/drawing code of src/applets/BeatCount.h.
+//   preview out.ppm          overview: four slots (64x64 each) and the settings page
 //   preview --site dir       single images and an animation for the website
-// Header, signature row, cursor and the menu page mimic HemisphereApplet.
+// Header, signature row and cursor mimic HemisphereApplet.
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 #include "weegfx.h"
-#include "BeatCountCore.h"
+#define BEATCOUNT_CORE_ONLY
+#include "BeatCount.h"
 
 using namespace beatcount;
 
 struct Painter {
   weegfx::Graphics &g; int ox, oy;
   void Rect(int x, int y, int w, int h) { if (w > 0 && h > 0) g.drawRect(x + ox, y + oy, w, h); }
-  void Frame(int x, int y, int w, int h) { g.drawFrame(x + ox, y + oy, w, h); }
-  void Pixel(int x, int y) { g.setPixel(x + ox, y + oy); }
 };
 
 struct Applet {
   int beats, note;
   int bar, beat, quarter; // 1-based
   bool started, pulse;
-  int cursor;             // 0 = beats, 1 = note value, -1 = none
+  int cursor;             // 0 = beats, 1 = note value, 2 = out rate, 3 = count mode, -1 = none
   bool editing;
+  int ratio = 1;          // page 2: Out A rate (>0: xN, <0: /N)
+  bool phrase = false;    //         count mode
 };
 
 static void Print(weegfx::Graphics &g, int x, int y, const char *s) { g.setPrintPos(x, y); g.print(s); }
+
+// cursor under (or, while editing, behind) a value, as gfxEndCursor draws it
+static void Cursor(weegfx::Graphics &g, int x, int y, int w, bool editing) {
+  if (editing) g.invertRect(x, y, w, 8);
+  else { g.drawHLine(x, y + 8, w); g.setPixel(x, y + 7); g.setPixel(x + w - 1, y + 7); }
+}
 
 // one applet in a 64x64 frame at (ox, 0)
 static void DrawApplet(weegfx::Graphics &g, int ox, const Applet &a) {
@@ -39,39 +46,26 @@ static void DrawApplet(weegfx::Graphics &g, int ox, const Applet &a) {
   snprintf(n, sizeof n, "%d", a.note);
   const int bw = (int)strlen(b) * 6, nw = (int)strlen(n) * 6;
   Print(g, ox + 1, 13, b); Print(g, ox + 1 + bw, 13, "/"); Print(g, ox + 7 + bw, 13, n);
-  if (a.cursor >= 0) {
-    const int cx = a.cursor == 0 ? 1 : 7 + bw, cw = a.cursor == 0 ? bw : nw;
-    if (a.editing) g.invertRect(ox + cx, 13, cw, 8);
-    else { g.drawHLine(ox + cx, 21, cw); g.setPixel(ox + cx, 20); g.setPixel(ox + cx + cw - 1, 20); }
-  }
+  if (a.cursor == 0) Cursor(g, ox + 1, 13, bw, a.editing);
+  if (a.cursor == 1) Cursor(g, ox + 7 + bw, 13, nw, a.editing);
 
   Painter p{g, ox, 0};
   DrawPhrases(p, 36, 13, a.bar - 1, a.started, true);
+
+  if (a.cursor >= 2) {
+    // page 2: settings, with the running count as text
+    char r[5], count[16];
+    snprintf(r, sizeof r, "%c%d", a.ratio > 0 ? 'x' : '/', a.ratio > 0 ? a.ratio : -a.ratio);
+    Print(g, ox + 1, 26, "Out A"); Print(g, ox + 43, 26, r);
+    Print(g, ox + 1, 37, "Count"); Print(g, ox + 43, 37, a.phrase ? "Phr" : "End");
+    if (a.cursor == 2) Cursor(g, ox + 43, 26, (int)strlen(r) * 6, a.editing);
+    if (a.cursor == 3) Cursor(g, ox + 43, 37, 18, a.editing);
+    snprintf(count, sizeof count, "%d:%d:%d", a.bar, a.beat, a.quarter);
+    Print(g, ox + 1, 52, count);
+    return;
+  }
   DrawBeats(p, 23, a.beats, a.started ? a.beat - 1 : -1, a.pulse);
   DrawCounter(p, 43, a.bar, a.beat, a.quarter, a.beats);
-}
-
-// the applet menu page, as HemisphereApplet::DrawConfigHelp draws it
-static void DrawMenu(weegfx::Graphics &g, int selected, bool editing) {
-  Print(g, 1, 2, "BeatCount");
-  for (int x = 0; x <= 62; x += 2) g.setPixel(x, 10);
-  const char *box[8] = { "T 1", "T 2", "C 1", "C 2", "  A", "  B", "x1", "Phr" };
-  const char *label[8] = { "Clock", "Reset", "", "", "Beats", "Bar", "Rate", "Count" };
-  for (int i = 0; i < 8; ++i) {
-    const int x = (i % 2) * 64, y = 14 + (i / 2) * 10;
-    Print(g, x, y, box[i]);
-    g.invertRect(x, y - 1, 19, 9);
-    Print(g, x + 20, y, label[i]);
-  }
-  if (selected >= 0) {
-    const int x = 64 * (selected % 2), y = 13 + 10 * (selected / 2);
-    if (editing) { g.invertRect(x, y, 19, 9); g.drawFrame(x, y, 19, 9); }
-    else {
-      // blinking left arrow next to the box
-      static const uint8_t kLeft[8] = { 0x00, 0x18, 0x3c, 0x7e, 0x18, 0x18, 0x18, 0x00 };
-      g.drawBitmap8(x + 18 + 1, y + 1, 8, kLeft);
-    }
-  }
 }
 
 // --- image output -----------------------------------------------------------
@@ -118,7 +112,7 @@ static void WriteSlots(weegfx::Graphics &gfx, const char *path, const Applet *a,
   img.Write(path);
 }
 
-// Overview image for the repo docs: four slots and two menu pages
+// Overview image for the repo docs: four slots and the settings page
 static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
   const Applet applets[4] = {
     { 4, 4, 12, 3, 1, true, true, 0, false },
@@ -129,6 +123,10 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
   const int S = 4, B = 24;
   const int cell = 64 * S + 2 * B;
   Image img(4 * cell, 2 * cell);
+  const Applet settings[2] = {
+    { 4, 4, 12, 3, 1, true, false, 2, false, 4, false },
+    { 4, 4, 12, 3, 1, true, false, 3, true, 4, true },
+  };
   uint8_t frame[weegfx::Graphics::kFrameSize];
   for (int c = 0; c < 4; ++c) {
     gfx.Begin(frame, true);
@@ -136,12 +134,12 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
     gfx.End();
     Blit(img, frame, c * cell, 0, 64, S, B);
   }
-  // menu pages: one browsing, one editing the count mode
+  // page 2: one browsing, one editing the count mode
   for (int m = 0; m < 2; ++m) {
     gfx.Begin(frame, true);
-    DrawMenu(gfx, 7, m == 1);
+    DrawApplet(gfx, 0, settings[m]);
     gfx.End();
-    Blit(img, frame, 2 * m * cell, cell, 128, S, B);
+    Blit(img, frame, m * cell, cell, 64, S, B);
   }
   img.Write(path);
 }
@@ -152,7 +150,7 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
 //   phrases.ppm    bar 25: three phrases done
 //   signatures.ppm 7/8, 12/8 and 13/16
 //   waiting.ppm    waiting for the first clock (1:1:1)
-//   menu.ppm       the config page
+//   settings.ppm   page 2: Out A rate and count mode
 static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const int S = 6;
   uint8_t frame[weegfx::Graphics::kFrameSize];
@@ -206,12 +204,8 @@ static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const Applet wait = { 4, 4, 1, 1, 1, false, false, -1, false };
   WriteSlots(gfx, (dir + "/waiting.ppm").c_str(), &wait, 1, S);
 
-  gfx.Begin(frame, true);
-  DrawMenu(gfx, -1, false);
-  gfx.End();
-  Image menu(128 * S + 2 * B, 64 * S + 2 * B);
-  Blit(menu, frame, 0, 0, 128, S, B);
-  menu.Write((dir + "/menu.ppm").c_str());
+  const Applet settings = { 4, 4, 12, 3, 1, true, false, 2, false, 2, false };
+  WriteSlots(gfx, (dir + "/settings.ppm").c_str(), &settings, 1, S);
 }
 
 int main(int argc, char **argv) {

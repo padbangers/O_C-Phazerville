@@ -12,7 +12,7 @@ layout: default
 ### Display
 ![BeatCount in 7/8, 12/8 and 13/16](images/BeatCount-signatures.png)
 
-* **Time signature** (top left): beats per bar 1–16 / note value 2, 4, 8, 16. This is the only thing edited in the slot itself.
+* **Time signature** (top left): beats per bar 1–16 / note value 2, 4, 8, 16.
 * **Phrase boxes** (top right): one box per 8 bars, 32 bars in all. Finished phrases are filled, the current one blinks, the rest are empty. All four are empty while the counter waits for the first clock.
 * **Beat circles:** the current beat is filled and flashes as it starts; beat 1 carries a dot. Up to 8 beats sit in one row, more are split over two rows (12 = 6 + 6, 13 = 7 + 6, 16 = 8 + 8).
 * **Counter:** `bar : beat : quarter` in fixed-width digits. The quarter field (1–4) is interpolated when there are fewer than 4 clock pulses per beat.
@@ -33,25 +33,24 @@ layout: default
 | ------ | :-: | :-: |
 | TRIG   | Clock | Reset |
 | CV INs | N/A | N/A |
-| OUTs   | Beat clock (× Rate) | Trigger on every downbeat |
+| OUTs   | Beat clock (× Out A rate) | Trigger on every downbeat |
 
 ### UI Controls
-* Rotate Encoder: move the cursor between beats per bar and note value
+* Rotate Encoder: move the cursor: beats per bar, note value, then on to page 2 (Out A rate, count mode)
 * Push Encoder: edit the value
 * Slot button while editing: restart the count (next clock is the downbeat)
-* Double-press the slot button: applet config page
 
-### Config page
-![BeatCount config page](images/BeatCount-menu.png)
+### Page 2: settings
+![BeatCount settings page](images/BeatCount-settings.png)
 
-Double-press the slot button. Besides the inputs and outputs:
+Move the cursor past the note value. The time signature and phrase boxes stay on top; the count goes on running and is shown as text at the bottom.
 
 | Setting | Default | |
 | --- | --- | --- |
-| Rate | x1 | Output A: `x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16` of the counted beat (the note value). Multiplying needs enough clock pulses per beat; dividing counts beats since the last start or reset, across bar lines. |
+| Out A | x1 | Beat clock: `x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16` of the counted beat (the note value). Multiplying needs enough clock pulses per beat; dividing counts beats since the last start or reset, across bar lines. |
 | Count | End | `End` = endless, `Phr` = phrase (bars 1–32) |
 
 All settings, including the Clock Setup PPQN, are saved with the Quadrants preset.
 
 ### Source
-`software/src/applets/BeatCount.h` (applet) and `BeatCountCore.h` (counter logic and drawing, firmware-independent). Host tests and a screen preview: `software/test/beatcount/` (`./run_tests.sh`).
+`software/src/applets/BeatCount.h`, self-contained. The counter logic and drawing code are `constexpr` and checked at compile time with `static_assert`s, so a change that breaks counting doesn't build. A desktop screen preview for the doc images is in `software/test/beatcount/`.

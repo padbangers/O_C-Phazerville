@@ -16,7 +16,7 @@ This fork adds **Octopus**, a full-screen app for **O.R.N.8 / Teensy 4.1**: eigh
 
 * **Download:** [BeatCount 1.0 release](https://github.com/padbangers/O_C-Phazerville/releases/tag/beatcount-1.0) (firmware `.hex`, includes Octopus)
 * **Docs:** [docs/_applets/BeatCount.md](docs/_applets/BeatCount.md) · Manual: [English](manual/beatcount/Padbangers-Beat-Counter-1.0-Manual-EN.pdf) · [Deutsch](manual/beatcount/Padbangers-Beat-Counter-1.0-Handbuch.pdf)
-* **Source:** `software/src/applets/BeatCount.h`, `software/src/applets/BeatCountCore.h`, tests in `software/test/beatcount/`
+* **Source:** `software/src/applets/BeatCount.h`, self-contained; the counter logic is checked at compile time with `static_assert`s
 
 Octopus is still in beta. Please back up your presets with **Backup / Restore** before flashing. Everything below is the original Phazerville README.
 

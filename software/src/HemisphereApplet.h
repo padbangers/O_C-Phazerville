@@ -117,21 +117,6 @@ public:
     }
     virtual void AuxButton() { CancelEdit(); }
 
-    // Extra settings on the applet's config page (Quadrants: double press on
-    // the slot button). Up to 4 items, shown in place of the extra help lines:
-    // item 0/1 in the left/right column of the first row, 2/3 in the second.
-    // Values should fit the 3-character boxes used for the I/O mappings.
-    // One virtual returning a static table keeps the cost per applet class at
-    // a single vtable slot.
-    struct ConfigItems {
-      int count;
-      const char* (*name)(const HemisphereApplet *applet, int item);
-      const char* (*value)(const HemisphereApplet *applet, int item);
-      void (*change)(HemisphereApplet *applet, int item, int direction);
-    };
-    static constexpr int kMaxConfigItems = 4;
-    virtual const ConfigItems* GetConfigItems() const { return nullptr; }
-
     // Arbitrary applet data blobs, key format:
     // 5-bit preset ID
     // 3-bit HEM_SIDE slot ID - assumes no more than 8 applet slots
@@ -151,7 +136,6 @@ public:
 
     // standard entry points
     void BaseView(bool full_screen = false, bool parked = true) const;
-    void DrawConfigItems() const;
     void BaseStart(const HEM_SIDE hemisphere_);
     void SetDisplaySide(HEM_SIDE side) {
         hemisphere = side;
