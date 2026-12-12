@@ -116,6 +116,17 @@ public:
       graphics.drawBitmap8(96 - (hemisphere & 1)*64, 28, 8, (hemisphere & 1) ? RIGHT_ICON : LEFT_ICON);
     }
     virtual void AuxButton() { CancelEdit(); }
+    virtual void OnMIDINote(uint8_t channel, uint8_t note, uint8_t velocity) { }
+    virtual void OnMIDIMessage(const MIDIMessage &msg) {
+        if ((msg.message & 0xF0) == 0x90 && msg.data2 > 0) {
+            OnMIDINote(msg.channel, msg.data1, msg.data2);
+        }
+    }
+
+    void Restart() {
+      Unload();
+      Start();
+    }
 
     // Arbitrary applet data blobs, key format:
     // 5-bit preset ID
@@ -325,9 +336,7 @@ public:
       if (IsEditingInputMap()) {
         switch (selected_input_map.index()) {
           case CV_INPUT_MAP: {
-            int8_t& att
-              = std::get<CVInputMap*>(selected_input_map)->attenuversion;
-            att = constrain(att + direction, -127, 127); // 448% range
+            std::get<CVInputMap*>(selected_input_map)->ChangeAtten(direction);
             break;
           }
           case DIGITAL_INPUT_MAP: {
@@ -347,7 +356,7 @@ public:
         gfxClear(0, 0, 63, 11);
         switch (selected_input_map.index()) {
           case CV_INPUT_MAP: {
-            int tenths = Atten(std::get<CVInputMap*>(selected_input_map)->attenuversion);
+            int tenths = Atten(std::get<CVInputMap*>(selected_input_map)->get_atten());
             gfxPos(32 - 7 * 6 / 2 + pad(10000, tenths) - 6*(abs(tenths)<10), 2);
             if (tenths < 0) gfxPrint("-");
             graphics.printf("%d.%d%%", abs(tenths) / 10, abs(tenths) % 10);
@@ -407,7 +416,6 @@ protected:
     void AllowRestart() {
         applet_started = 0;
     }
-
 
     /* ADC Lag: There is a small delay between when a digital input can be read and when an ADC can be
      * read. The ADC value lags behind a bit in time. So StartADCLag() and EndADCLag() are used to

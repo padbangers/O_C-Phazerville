@@ -688,43 +688,7 @@ public:
         next_applet[h] = index;
     }
 
-    template <typename T1>
-    void ProcessMIDI(T1 &device) {
-        HS::IOFrame &f = HS::frame;
-        int load_slot = -1;
-
-        while (timeout < 60 && device.read()) {
-            const uint8_t message = device.getType();
-            const uint8_t data1 = device.getData1();
-            const uint8_t data2 = device.getData2();
-
-            if (message == usbMIDI.SystemExclusive) {
-                ReceiveManagerSysEx();
-                continue;
-            }
-
-            if (message == usbMIDI.ProgramChange
-            && (device.getChannel() == f.MIDIState.pc_channel || f.MIDIState.pc_channel == f.MIDIState.PC_OMNI)) {
-                load_slot = device.getData1();
-                //continue;
-            }
-
-            f.MIDIState.ProcessMIDIMsg({device.getChannel(), message, data1, data2});
-        }
-        if (load_slot >= 0 && load_slot < HEM_NR_OF_PRESETS) {
-            QueuePresetLoad(load_slot);
-        }
-    }
-
-    void mainloop() {
-        timeout = 0;
-        // top-level MIDI-to-CV handling - alters frame outputs
-        ProcessMIDI(usbMIDI);
-    }
-
     void Controller() {
-        // Clock duties are now called from BaseController, before frame Load
-
         // this might be triggered by the internal clock...
         if (jump_trig_.Clock() && !HS::clock_m.auto_reset) {
           JumpToNextPreset();
@@ -1150,8 +1114,6 @@ private:
     uint32_t click_tick; // Measure time between clicks for double-click
     int first_click; // The first button pushed of a double-click set, to see if the same one is pressed
 
-    elapsedMicros timeout = 0;
-
     // State machine
     enum HEMView {
       APPLETS,
@@ -1547,18 +1509,17 @@ private:
 #endif
     }
 
-    HemisphereApplet* GetApplet(int id, size_t h) const {
-        // TODO: names and icons should be static... then again,
-        //       using get_applet() will make sure applets are available
-        //       as soon as presets are enumerated
-#ifdef __IMXRT1062__
-        uint64_t data = 0;
-        PhzConfig::getValue(id << 9 | APPLET_METADATA_KEY, data);
-        int idx = HS::get_applet_index_by_id( Unpack(data, PackLocation{h*8, 8}) );
-        return HS::get_applet(idx, h);
-#else
-        return hem_presets[id].GetApplet(h);
-#endif
+    const uint8_t* GetAppletIcon(int id, size_t h) const {
+      uint64_t data = 0;
+      PhzConfig::getValue(id << 9 | APPLET_METADATA_KEY, data);
+      int idx = HS::get_applet_index_by_id( Unpack(data, PackLocation{h*8, 8}) );
+      return HS::get_applet_icon(idx);
+    }
+    const char* GetAppletName(int id, size_t h) const {
+      uint64_t data = 0;
+      PhzConfig::getValue(id << 11 | APPLET_METADATA_KEY, data);
+      int idx = HS::get_applet_index_by_id( Unpack(data, PackLocation{h*8, 8}) );
+      return HS::get_applet_name(idx);
     }
     void DrawPresetSelector() const {
         const char * const hdrtxt[] = { "DEL!", "Load", "Save", "???" };
@@ -1580,11 +1541,11 @@ private:
             if (!isValidPreset(i))
                 gfxPrint(18, y, "(empty)");
             else {
-                gfxIcon(18, y, GetApplet(i, 0)->applet_icon());
-                gfxPrint(26, y, GetApplet(i, 0)->applet_name());
+                gfxIcon(18, y, GetAppletIcon(i, 0));
+                gfxPrint(26, y, GetAppletName(i, 0));
                 gfxPrint(", ");
-                gfxPrint(GetApplet(i, 1)->applet_name());
-                gfxIcon(120, y, GetApplet(i, 1)->applet_icon(), true);
+                gfxPrint(GetAppletName(i, 1));
+                gfxIcon(120, y, GetAppletIcon(i, 1), true);
             }
 
             y += 10;
@@ -1678,7 +1639,6 @@ void AppHemisphere::HandleAppEvent(OC::AppEvent event) {
 }
 
 void AppHemisphere::Loop() {
-    mainloop();
 }
 
 void AppHemisphere::DrawMenu() const {
