@@ -635,6 +635,7 @@ private:
   // clock resolution and output rules for external clock [0] and internal clock [1]
   struct Timing { int ppb = 1; beatcount::OutRule rule[2]; };
   Timing timing[2];
+  int applied_ppqn = -1;  // clock PPQN the timing was worked out for
   uint8_t last_state = 0;
   bool last_gate = false;
   uint32_t ext_idle = beatcount::kMinStopTicks + 1;
@@ -681,6 +682,9 @@ FLASHMEM void BeatCount::Controller() {
     last_state = state;
     counter.Stop();
   }
+  // the clock PPQN can change at any time (Clock Setup, or a preset whose
+  // clock data is loaded after the applets): follow it here, not in View()
+  if (HS::clock_m.GetClockPPQN() != applied_ppqn) ApplySettings();
   const Timing &t = timing[internal];
   if (counter.pulses_per_beat != t.ppb) counter.SetPulsesPerBeat(t.ppb);
 
@@ -693,8 +697,6 @@ FLASHMEM void BeatCount::Controller() {
 }
 
 FLASHMEM void BeatCount::View() {
-  ApplySettings(); // follows changes of the clock PPQN in Clock Setup
-
   // top row: the time signature
   gfxPos(1, 13);
   gfxStartCursor();
@@ -819,6 +821,7 @@ FLASHMEM void BeatCount::SetHelp() {
 FLASHMEM void BeatCount::ApplySettings() {
   const int note = beatcount::kNote[note_idx];
   const int ext_ppqn = HS::clock_m.GetClockPPQN();
+  applied_ppqn = ext_ppqn;
   const int ppb[2] = {
     beatcount::PulsesPerBeat(ext_ppqn > 0 ? ext_ppqn : 1, note),
     beatcount::PulsesPerBeat(MIDI_OUT_PPQN, note),
