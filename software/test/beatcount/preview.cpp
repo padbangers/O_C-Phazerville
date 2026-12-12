@@ -22,9 +22,10 @@ struct Applet {
   int beats, note;
   int bar, beat, quarter; // 1-based
   bool started, pulse;
-  int cursor;             // 0 = beats, 1 = note value, 2 = out rate, 3 = count mode, -1 = none
+  int cursor;             // 0 = beats, 1 = note value, 2 = Out A, 3 = Out B, 4 = count mode, -1 = none
   bool editing;
-  int ratio = 1;          // page 2: Out A rate (>0: xN, <0: /N)
+  int ratio_a = 1;        // page 2: outputs (>0: xN, <0: /N, 0: RST)
+  int ratio_b = 0;
   bool phrase = false;    //         count mode
 };
 
@@ -54,14 +55,19 @@ static void DrawApplet(weegfx::Graphics &g, int ox, const Applet &a) {
 
   if (a.cursor >= 2) {
     // page 2: settings, with the running count as text
-    char r[5], count[16];
-    snprintf(r, sizeof r, "%c%d", a.ratio > 0 ? 'x' : '/', a.ratio > 0 ? a.ratio : -a.ratio);
-    Print(g, ox + 1, 26, "Out A"); Print(g, ox + 43, 26, r);
-    Print(g, ox + 1, 37, "Count"); Print(g, ox + 43, 37, a.phrase ? "Phr" : "End");
-    if (a.cursor == 2) Cursor(g, ox + 43, 26, (int)strlen(r) * 6, a.editing);
-    if (a.cursor == 3) Cursor(g, ox + 43, 37, 18, a.editing);
+    char count[16];
+    for (int ch = 0; ch < 2; ++ch) {
+      const int ratio = ch ? a.ratio_b : a.ratio_a, y = 24 + ch * 10;
+      char r[5];
+      if (ratio) snprintf(r, sizeof r, "%c%d", ratio > 0 ? 'x' : '/', ratio > 0 ? ratio : -ratio);
+      else snprintf(r, sizeof r, "RST");
+      Print(g, ox + 1, y, ch ? "Out B" : "Out A"); Print(g, ox + 43, y, r);
+      if (a.cursor == 2 + ch) Cursor(g, ox + 43, y, (int)strlen(r) * 6, a.editing);
+    }
+    Print(g, ox + 1, 44, "Count"); Print(g, ox + 43, 44, a.phrase ? "Phr" : "End");
+    if (a.cursor == 4) Cursor(g, ox + 43, 44, 18, a.editing);
     snprintf(count, sizeof count, "%d:%d:%d", a.bar, a.beat, a.quarter);
-    Print(g, ox + 1, 52, count);
+    Print(g, ox + 1, 55, count);
     return;
   }
   DrawBeats(p, 23, a.beats, a.started ? a.beat - 1 : -1, a.pulse);
@@ -124,8 +130,8 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
   const int cell = 64 * S + 2 * B;
   Image img(4 * cell, 2 * cell);
   const Applet settings[2] = {
-    { 4, 4, 12, 3, 1, true, false, 2, false, 4, false },
-    { 4, 4, 12, 3, 1, true, false, 3, true, 4, true },
+    { 4, 4, 12, 3, 1, true, false, 3, false, 4, 0, false },
+    { 4, 4, 12, 3, 1, true, false, 4, true, 4, 0, true },
   };
   uint8_t frame[weegfx::Graphics::kFrameSize];
   for (int c = 0; c < 4; ++c) {
@@ -150,7 +156,7 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
 //   phrases.ppm    bar 25: three phrases done
 //   signatures.ppm 7/8, 12/8 and 13/16
 //   waiting.ppm    waiting for the first clock (1:1:1)
-//   settings.ppm   page 2: Out A rate and count mode
+//   settings.ppm   page 2: outputs and count mode
 static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const int S = 6;
   uint8_t frame[weegfx::Graphics::kFrameSize];
@@ -204,7 +210,7 @@ static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const Applet wait = { 4, 4, 1, 1, 1, false, false, -1, false };
   WriteSlots(gfx, (dir + "/waiting.ppm").c_str(), &wait, 1, S);
 
-  const Applet settings = { 4, 4, 12, 3, 1, true, false, 2, false, 2, false };
+  const Applet settings = { 4, 4, 12, 3, 1, true, false, 2, false, 1, 0, false };
   WriteSlots(gfx, (dir + "/settings.ppm").c_str(), &settings, 1, S);
 }
 

@@ -189,7 +189,7 @@
 <h3>Bedienung im Slot</h3>
 <table>
   <tr><th style="width:30%">Aktion</th><th>Wirkung</th></tr>
-  <tr><td>Encoder drehen</td><td>Cursor bewegen: Beats pro Takt, Notenwert, weiter auf Seite 2 (Out A, Count).</td></tr>
+  <tr><td>Encoder drehen</td><td>Cursor bewegen: Beats pro Takt, Notenwert, weiter auf Seite 2 (Out A, Out B, Count).</td></tr>
   <tr><td>Encoder drücken</td><td>Wert bearbeiten. Drehen ändert den Wert, nochmal drücken beendet die Bearbeitung.</td></tr>
   <tr><td>Slot-Taste während des Bearbeitens</td><td><b>Zähler neu starten:</b> Der nächste Clock ist die Eins. Die Bearbeitung endet.</td></tr>
   <tr><td>Doppeldruck auf die Slot-Taste</td><td>Applet-Menü: Eingänge und Ausgänge, wie bei jedem Applet.</td></tr>
@@ -200,9 +200,15 @@
 <p>Drehe den Cursor über den Notenwert hinaus, dann kommst du auf Seite 2. Taktart und Phrasen-Kästchen bleiben oben stehen, der Zähler läuft weiter und steht unten als Text. Zurückdrehen führt wieder zum Zähler.</p>
 <table>
   <tr><th style="width:16%">Feld</th><th style="width:16%">Standard</th><th>Funktion</th></tr>
-  <tr><td>Out A</td><td>x1</td><td>Rate der Beat-Clock an Ausgang A: <span class="k">x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16</span>. Nach rechts drehen macht sie schneller.</td></tr>
+  <tr><td>Out A</td><td>x1</td><td>Ausgang A: <span class="k">RST /16 /8 /6 /4 /3 /2 x1 x2 x3 x4 x6 x8</span>. Nach rechts drehen wird es schneller.</td></tr>
+  <tr><td>Out B</td><td>RST</td><td>Ausgang B: dieselbe Auswahl.</td></tr>
   <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endlos, <span class="k">Phr</span> = Phrase (1–32 Takte, Kapitel 2).</td></tr>
 </table>
+<h4>Die Ausgangs-Optionen</h4>
+<ul>
+  <li><b>RST:</b> ein Trigger, wenn die Zählung wieder bei 1:1:1 beginnt: beim ersten Clock nach dem Einschalten, nach einem Reset oder nach einem Stopp, und bei einem späten Reset (Kapitel 2). Lege ihn an den Reset eines Sequencers oder einer Drum Machine, damit sie zusammen mit dem Zähler startet.</li>
+  <li><b>/16 … x8:</b> Beat-Clock, ein Trigger auf jeden Beat, geteilt oder multipliziert (siehe „Mehr zur Beat-Clock“ unten).</li>
+</ul>
 <h3>Eingänge und Ausgänge</h3>
 <p>Ein Doppeldruck auf die Slot-Taste öffnet das Applet-Menü mit den Eingängen und Ausgängen, wie bei jedem Applet.</p>
 <table>
@@ -210,10 +216,9 @@
   <tr><td>Clock</td><td>T1</td><td>Clock-Eingang. Wählbar wie bei jedem Applet.</td></tr>
   <tr><td>Reset</td><td>T2</td><td>Reset-Eingang (Kapitel 2).</td></tr>
   <tr><td>C1, C2</td><td>–</td><td>CV-Eingänge, werden von BeatCount nicht benutzt.</td></tr>
-  <tr><td>A: Beats</td><td></td><td>Beat-Clock: Trigger im Takt der Beats, multipliziert oder geteilt nach der Rate von Out A.</td></tr>
-  <tr><td>B: Bar</td><td></td><td>Trigger auf jede <b>Eins</b> (Taktbeginn).</td></tr>
+  <tr><td>A, B</td><td></td><td>Trigger wie auf Seite 2 eingestellt: RST oder Beat-Clock.</td></tr>
 </table>
-<h4>Mehr zu Ausgang A</h4>
+<h4>Mehr zur Beat-Clock</h4>
 <ul>
   <li><b>Unabhängig von der Anzeige:</b> Die Rate ändert nur den Ausgang, nicht den Zähler.</li>
   <li><b>Bezug:</b> Die Rate bezieht sich auf den gezählten Beat, also den Notenwert der Taktart. In 7/8 gibt <span class="k">x1</span> Achtel aus, <span class="k">x2</span> Sechzehntel.</li>
@@ -238,7 +243,7 @@
 <div class="box warn"><b>Ab Werk stehen dort 4 PPQN.</b> Bekommt T1 einen Puls pro Viertel, stelle <span class="k">/1</span> ein, bei einer 24-PPQN-Clock <span class="k">/24</span>. Stimmt der Wert nicht, zählt BeatCount zu langsam oder zu schnell. Ein häufiges Zeichen dafür: 1:1 bleibt lange stehen, und der Zähler wirkt stark verzögert.</div>
 
 <h3>Einstellungen speichern</h3>
-<p>Taktart, Out-A-Rate, Count, die Eingänge und die PPQN aus dem Clock Setup werden mit dem <b>Quadrants-Preset</b> gespeichert:</p>
+<p>Taktart, die Ausgangs-Einstellungen, Count, die Eingänge und die PPQN aus dem Clock Setup werden mit dem <b>Quadrants-Preset</b> gespeichert:</p>
 <ol>
   <li><b>Config-Menü öffnen:</b> Taste <b>B lange drücken</b>. Die erste Seite ist Laden/Speichern.</li>
   <li><b>Speichern wählen:</b> Auf <b>Save</b> gehen und den Encoder drücken.</li>
@@ -250,7 +255,7 @@
   <tr><th style="width:16%"></th><th>1 (A)</th><th>2 (B)</th></tr>
   <tr><td>TRIG</td><td>Clock</td><td>Reset</td></tr>
   <tr><td>CV</td><td>–</td><td>–</td></tr>
-  <tr><td>OUT</td><td>Beat-Clock (Rate von Out A)</td><td>Trigger auf jede Eins</td></tr>
+  <tr><td>OUT</td><td>Out A (Standard: Beat-Clock x1)</td><td>Out B (Standard: RST)</td></tr>
 </table>
 
 <!-- ============ 5 TEMPS UTILE ============ -->
@@ -310,10 +315,10 @@
 <p>Count auf <b>Phrase</b> stellen. Der Zähler läuft dann 1–32, und die Kästchen zeigen die vier 8-Takt-Phrasen. Beginnt das vierte Kästchen zu blinken, hast du noch 8 Takte bis zum nächsten Block.</p>
 
 <h3>Ungerade Taktarten</h3>
-<p>Für 7/8 auf dem O.R.N.8 die Taktart auf 7/8 stellen. Ausgang B gibt jede Eins aus, Ausgang A mit <span class="k">x1</span> jedes Achtel und mit <span class="k">x2</span> jedes Sechzehntel. Die Beat-Kreise zeigen sieben Achtel in einer Reihe.</p>
+<p>Für 7/8 auf dem O.R.N.8 die Taktart auf 7/8 stellen. Ausgang A gibt mit <span class="k">x1</span> jedes Achtel aus und mit <span class="k">x2</span> jedes Sechzehntel. Die Beat-Kreise zeigen sieben Achtel in einer Reihe.</p>
 
-<h3>Wechsel im Takt</h3>
-<p>Ausgang B (jede Eins) an den Reset eines Sequencers legen, damit er jeden Takt neu startet. Ausgang A mit <span class="k">/4</span> oder <span class="k">/8</span> kann langsame Wechsel auslösen, etwa einen Zufallswert oder einen Mute.</p>
+<h3>Neustart und langsame Wechsel</h3>
+<p>Ausgang B (RST) an den Reset eines Sequencers legen, damit er immer dann auf der Eins startet, wenn auch der Zähler neu beginnt. Ausgang A mit <span class="k">/4</span> oder <span class="k">/8</span> kann langsame Wechsel auslösen, etwa einen Zufallswert oder einen Mute; in 4/4 feuert <span class="k">/4</span> auf jede Eins.</p>
 
 <!-- ============ 7 FEHLERSUCHE ============ -->
 <h2 class="pb">7. Fehlersuche</h2>
@@ -334,13 +339,13 @@
 <h3>O.R.N.8 – BeatCount</h3>
 <table>
   <tr><th style="width:36%">Aktion</th><th>Wirkung</th></tr>
-  <tr><td>Encoder drehen / drücken</td><td>Cursor bewegen (Beats, Notenwert, Seite 2: Out A, Count) / bearbeiten</td></tr>
+  <tr><td>Encoder drehen / drücken</td><td>Cursor bewegen (Beats, Notenwert, Seite 2: Out A, Out B, Count) / bearbeiten</td></tr>
   <tr><td>Slot-Taste beim Bearbeiten</td><td>Zähler neu starten (nächster Clock = 1)</td></tr>
   <tr><td>Doppeldruck Slot-Taste</td><td>Applet-Menü: Eingänge und Ausgänge</td></tr>
   <tr><td>A + B gleichzeitig</td><td>Clock Setup (PPQN, interne Clock)</td></tr>
   <tr><td>B lang</td><td>Config-Menü (Preset speichern)</td></tr>
   <tr><td>Eingänge</td><td>T1 Clock, T2 Reset (änderbar)</td></tr>
-  <tr><td>Ausgänge</td><td>A Beat-Clock × Out-A-Rate, B jede Eins</td></tr>
+  <tr><td>Ausgänge</td><td>je RST oder Beat-Clock /16 … x8; Standard A x1, B RST</td></tr>
 </table>
 <h3>Temps Utile – Beat Counter</h3>
 <table>

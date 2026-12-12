@@ -10,7 +10,7 @@ This fork adds **Octopus**, a full-screen app for **O.R.N.8 / Teensy 4.1**: eigh
 
 ## ⏱ BeatCount – bar counter applet
 
-**BeatCount** is a Quadrants applet that shows `bar : beat : quarter` with beat circles and four phrase boxes for 32 bars. It counts the clock at T1 (or follows the internal clock), resets on T2, goes back to 1:1:1 when the clock stops, and puts out a beat clock (×8 … /16) and a trigger on every downbeat. Count mode endless or phrase (1–32). The same counter runs on the [Temps Utile Padbangers Edition](https://github.com/padbangers/temps-utile-padbangers).
+**BeatCount** is a Quadrants applet that shows `bar : beat : quarter` with beat circles and four phrase boxes for 32 bars. It counts the clock at T1 (or follows the internal clock), resets on T2, goes back to 1:1:1 when the clock stops, and has two outputs, each a beat clock (/16 … ×8) or a restart trigger (RST). Count mode endless or phrase (1–32). The same counter runs on the [Temps Utile Padbangers Edition](https://github.com/padbangers/temps-utile-padbangers).
 
 ![BeatCount counting 4/4 from bar 7 to bar 9](docs/images/BeatCount.gif)
 

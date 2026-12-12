@@ -5,7 +5,7 @@ layout: default
 
 ![BeatCount counting 4/4 from bar 7 to bar 9](images/BeatCount.gif)
 
-**BeatCount** is a bar counter for **Quadrants** (Teensy 4.1 / O.R.N.8). It shows where you are in the track as `bar : beat : quarter`, with one circle per beat and four phrase boxes for 32 bars, so you can see when the next 8-bar phrase starts. It also puts out a beat clock and a trigger on every downbeat.
+**BeatCount** is a bar counter for **Quadrants** (Teensy 4.1 / O.R.N.8). It shows where you are in the track as `bar : beat : quarter`, with one circle per beat and four phrase boxes for 32 bars, so you can see when the next 8-bar phrase starts. It also has two outputs, each a beat clock (/16 … x8) or a restart trigger (RST).
 
 *Padbangers addition. Full manual: [English](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Manual-EN.pdf) · [Deutsch](https://github.com/padbangers/O_C-Phazerville/blob/octopus/manual/beatcount/Padbangers-Beat-Counter-1.0-Handbuch.pdf)*
 
@@ -33,10 +33,10 @@ layout: default
 | ------ | :-: | :-: |
 | TRIG   | Clock | Reset |
 | CV INs | N/A | N/A |
-| OUTs   | Beat clock (× Out A rate) | Trigger on every downbeat |
+| OUTs   | Out A setting (default: beat clock x1) | Out B setting (default: RST) |
 
 ### UI Controls
-* Rotate Encoder: move the cursor: beats per bar, note value, then on to page 2 (Out A rate, count mode)
+* Rotate Encoder: move the cursor: beats per bar, note value, then on to page 2 (Out A, Out B, count mode)
 * Push Encoder: edit the value
 * Slot button while editing: restart the count (next clock is the downbeat)
 
@@ -47,7 +47,8 @@ Move the cursor past the note value. The time signature and phrase boxes stay on
 
 | Setting | Default | |
 | --- | --- | --- |
-| Out A | x1 | Beat clock: `x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16` of the counted beat (the note value). Multiplying needs enough clock pulses per beat; dividing counts beats since the last start or reset, across bar lines. |
+| Out A | x1 | `RST /16 /8 /6 /4 /3 /2 x1 x2 x3 x4 x6 x8`, turning right goes faster. **RST:** a trigger when the count starts again at 1:1:1 (first clock after power-up, a reset or a stop), e.g. to reset a sequencer. **/16 … x8:** beat clock, the counted beat (the note value) divided or multiplied. Multiplying needs enough clock pulses per beat; dividing counts beats since the last start or reset, across bar lines. |
+| Out B | RST | Same choices as Out A. |
 | Count | End | `End` = endless, `Phr` = phrase (bars 1–32) |
 
 All settings, including the Clock Setup PPQN, are saved with the Quadrants preset.
