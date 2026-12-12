@@ -173,7 +173,7 @@
 
 <figure class="fig">
   <img src="oc-beatcount.png" style="width:100%">
-  <figcaption><b>Top:</b> four slots with BeatCount in 4/4, 7/8, 12/8 and 13/16. The rightmost slot is waiting for the clock. <b>Bottom:</b> the applet menu, browsing on the left and editing “Count” on the right.</figcaption>
+  <figcaption><b>Top:</b> four slots with BeatCount in 4/4, 7/8, 12/8 and 13/16. The rightmost slot is waiting for the clock. <b>Bottom:</b> page 2 with the settings, browsing on the left and editing “Count” on the right.</figcaption>
 </figure>
 
 <h3>The slot display</h3>
@@ -189,24 +189,29 @@
 <h3>Controls in the slot</h3>
 <table>
   <tr><th style="width:30%">Action</th><th>Effect</th></tr>
-  <tr><td>Turn the encoder</td><td>Move the cursor between beats per bar and note value.</td></tr>
+  <tr><td>Turn the encoder</td><td>Move the cursor: beats per bar, note value, then on to page 2 (Out A, Count).</td></tr>
   <tr><td>Push the encoder</td><td>Edit the value. Turning changes it, pushing again ends editing.</td></tr>
   <tr><td>Slot button while editing</td><td><b>Restart the counter:</b> the next clock is the downbeat. Editing ends.</td></tr>
-  <tr><td>Double press on the slot button</td><td>Open the applet menu (see below).</td></tr>
+  <tr><td>Double press on the slot button</td><td>Applet menu: inputs and outputs, as for any applet.</td></tr>
 </table>
 <p>The <b>note value</b> sets what one beat is. In 7/8 a beat is an eighth note, so a bar has seven eighths. The PPQN always refers to quarter notes: at 24 PPQN an eighth is 12 pulses long and a sixteenth 6.</p>
 
-<h3>The applet menu</h3>
-<p>A double press on the slot button opens the slot's menu page. It holds the inputs, the outputs and BeatCount's extra settings.</p>
+<h3>Page 2: settings</h3>
+<p>Turn the cursor past the note value to reach page 2. The time signature and the phrase boxes stay on top; the counter keeps running and is shown as text at the bottom. Turn back to return to the counter.</p>
+<table>
+  <tr><th style="width:16%">Field</th><th style="width:16%">Default</th><th>Function</th></tr>
+  <tr><td>Out A</td><td>x1</td><td>Beat clock rate on output A: <span class="k">x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16</span>. Turning right makes it faster.</td></tr>
+  <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endless, <span class="k">Phr</span> = phrase (bars 1–32, chapter 2).</td></tr>
+</table>
+<h3>Inputs and outputs</h3>
+<p>A double press on the slot button opens the applet menu with the inputs and outputs, as for any applet.</p>
 <table>
   <tr><th style="width:16%">Field</th><th style="width:16%">Default</th><th>Function</th></tr>
   <tr><td>Clock</td><td>T1</td><td>Clock input, selectable as for any applet.</td></tr>
   <tr><td>Reset</td><td>T2</td><td>Reset input (chapter 2).</td></tr>
   <tr><td>C1, C2</td><td>–</td><td>CV inputs, not used by BeatCount.</td></tr>
-  <tr><td>A: Beats</td><td></td><td>Beat clock: a trigger on every beat, multiplied or divided by “Rate”.</td></tr>
+  <tr><td>A: Beats</td><td></td><td>Beat clock: a trigger on every beat, multiplied or divided by the Out A rate.</td></tr>
   <tr><td>B: Bar</td><td></td><td>A trigger on every <b>downbeat</b> (start of the bar).</td></tr>
-  <tr><td>Rate</td><td>x1</td><td>Factor for output A: <span class="k">x8 x6 x4 x3 x2 x1 /2 /3 /4 /6 /8 /16</span>. Turning right makes it faster.</td></tr>
-  <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endless, <span class="k">Phr</span> = phrase (bars 1–32, chapter 2).</td></tr>
 </table>
 <h4>More on output A</h4>
 <ul>
@@ -233,7 +238,7 @@
 <div class="box warn"><b>The factory setting is 4 PPQN.</b> If T1 gets one pulse per quarter note, set <span class="k">/1</span>; for a 24 PPQN clock, set <span class="k">/24</span>. If the value is wrong, BeatCount counts too slow or too fast. A typical symptom: 1:1 stays on screen for a long time, and the counter seems heavily delayed.</div>
 
 <h3>Saving your settings</h3>
-<p>Time signature, rate, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
+<p>Time signature, Out A rate, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
 <ol>
   <li><b>Open the config menu:</b> <b>long-press B</b>. The first page is Load/Save.</li>
   <li><b>Choose save:</b> go to <b>Save</b> and push the encoder.</li>
@@ -245,7 +250,7 @@
   <tr><th style="width:16%"></th><th>1 (A)</th><th>2 (B)</th></tr>
   <tr><td>TRIG</td><td>Clock</td><td>Reset</td></tr>
   <tr><td>CV</td><td>–</td><td>–</td></tr>
-  <tr><td>OUT</td><td>Beat clock (Rate)</td><td>Trigger on every downbeat</td></tr>
+  <tr><td>OUT</td><td>Beat clock (Out A rate)</td><td>Trigger on every downbeat</td></tr>
 </table>
 
 <!-- ============ 5 TEMPS UTILE ============ -->
@@ -329,13 +334,13 @@
 <h3>O.R.N.8 – BeatCount</h3>
 <table>
   <tr><th style="width:36%">Action</th><th>Effect</th></tr>
-  <tr><td>Turn / push the encoder</td><td>Move the cursor (beats, note value) / edit</td></tr>
+  <tr><td>Turn / push the encoder</td><td>Move the cursor (beats, note value, page 2: Out A, Count) / edit</td></tr>
   <tr><td>Slot button while editing</td><td>Restart the counter (next clock = 1)</td></tr>
-  <tr><td>Double press on the slot button</td><td>Applet menu: Clock, Reset, Rate, Count</td></tr>
+  <tr><td>Double press on the slot button</td><td>Applet menu: inputs and outputs</td></tr>
   <tr><td>A + B together</td><td>Clock Setup (PPQN, internal clock)</td></tr>
   <tr><td>Long-press B</td><td>Config menu (save a preset)</td></tr>
   <tr><td>Inputs</td><td>T1 clock, T2 reset (changeable)</td></tr>
-  <tr><td>Outputs</td><td>A beat clock × rate, B every downbeat</td></tr>
+  <tr><td>Outputs</td><td>A beat clock × Out A rate, B every downbeat</td></tr>
 </table>
 <h3>Temps Utile – Beat Counter</h3>
 <table>
