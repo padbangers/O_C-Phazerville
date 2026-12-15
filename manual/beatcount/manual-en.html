@@ -65,7 +65,7 @@
   <div class="sub">Manual for the bar counter on O.R.N.8 (Phazerville) and Temps Utile</div>
   <p>The Beat Counter shows in large digits where you are in the track: <b>bar : beat : quarter</b>. Four phrase boxes cover 32 bars. You see at a glance when the next phrase starts, so you know when to bring in the next track or switch parts. It is available for two modules:</p>
   <ul>
-    <li><b>O.R.N.8 / Ornament &amp; Crime with Teensy 4.1:</b> the <b>BeatCount</b> applet in Phazerville's Quadrants app, with time signature, beat circles and two clock outputs.</li>
+    <li><b>O.R.N.8 / Ornament &amp; Crime with Teensy 4.1:</b> the <b>BeatCount</b> applet in Phazerville's Quadrants app, with time signature, beat circles and two trigger outputs: the beat (divided or multiplied) and every n bars.</li>
     <li><b>Temps Utile:</b> a full-screen screensaver in the Padbangers Edition.</li>
   </ul>
   <p>Both count the same way:</p>
@@ -104,7 +104,7 @@
   <tr><th style="width:18%">Field</th><th>Meaning</th></tr>
   <tr><td>Bar</td><td>The current bar, from 1. The field is always at least three digits wide, so the counter doesn't jump around as it counts up.</td></tr>
   <tr><td>Beat</td><td>The beat within the bar, from 1 to the beats per bar (time signature).</td></tr>
-  <tr><td>Quarter</td><td>The quarter of the current beat, 1–4. In 4/4 these are sixteenths. With fewer than 4 clock pulses per beat, it is estimated from the measured tempo.</td></tr>
+  <tr><td>Quarter</td><td>The quarter of the current beat, 1–4. In 4/4 these are sixteenths. The O.R.N.8 counts it from the clock pulses, so it needs at least 4 pulses per beat to show every quarter. The Temps Utile estimates it from the measured tempo when there are fewer.</td></tr>
 </table>
 <p>All digits have the same width. That's why the <b>1</b> has a foot and a flag.</p>
 
@@ -147,7 +147,7 @@
 <p>If no clock arrives for a while, the counter treats it as a stop. It goes to <b>1:1:1</b>, all phrase boxes are empty, and the next clock is the downbeat again. So the counter restarts together with your sequencer, even without a reset cable.</p>
 <ul>
   <li><b>Timeout:</b> four times the last pulse interval, but at least <b>2 seconds</b>. A slow clock, such as 1 PPQN at 20 BPM, is not mistaken for a stop.</li>
-  <li><b>O.R.N.8:</b> starting or stopping Phazerville's internal clock resets the counter to 1:1:1 immediately.</li>
+  <li><b>O.R.N.8:</b> starting Phazerville's internal clock resets the counter: the next clock is the downbeat. When it stops, the timeout above applies.</li>
 </ul>
 
 <h3>Count mode: endless or phrase</h3>
@@ -200,14 +200,14 @@
 <p>Turn the cursor past the note value to reach page 2. The time signature and the phrase boxes stay on top; the counter keeps running and is shown as text at the bottom. Turn back to return to the counter.</p>
 <table>
   <tr><th style="width:16%">Field</th><th style="width:16%">Default</th><th>Function</th></tr>
-  <tr><td>Out A</td><td>x1</td><td>Output A: <span class="k">RST /16 /8 /6 /4 /3 /2 x1 x2 x3 x4 x6 x8</span>. Turning right goes faster.</td></tr>
-  <tr><td>Out B</td><td>RST</td><td>Output B: the same choices.</td></tr>
+  <tr><td>Out A</td><td>x1</td><td>Output A: the beat, <span class="k">/16 … /2 x1 x2 … x8</span>. Turning right goes faster.</td></tr>
+  <tr><td>Out B</td><td>/4</td><td>Output B: a trigger every <span class="k">/1 /2 /4 /8 /16 /32</span> bars.</td></tr>
   <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endless, <span class="k">Phr</span> = phrase (bars 1–32, chapter 2).</td></tr>
 </table>
-<h4>The output choices</h4>
+<h4>The outputs</h4>
 <ul>
-  <li><b>RST:</b> a trigger when the count starts again at 1:1:1: on the first clock after power-up, a reset or a stop, and on a late reset (chapter 2). Patch it into the reset of a sequencer or drum machine so it starts together with the counter.</li>
-  <li><b>/16 … x8:</b> beat clock, a trigger on every beat, divided or multiplied (see “More on the beat clock” below).</li>
+  <li><b>Out A:</b> the beat, i.e. every note of the time signature's note value (eighths in 7/8), divided or multiplied. <b>Dividing</b> counts beats from bar 1, across bar lines: <span class="k">/3</span> in 4/4 fires on beats 1, 4, 7, 10 … <b>Multiplying</b> spreads the pulses evenly over the measured time between two beats, as in Phazerville's Clock Divider, so it also works with a 1 PPQN clock. It needs one beat to measure the tempo.</li>
+  <li><b>Out B:</b> a trigger on the downbeat of bar 1 and then of every nth bar: with <span class="k">/4</span> on bars 1, 5, 9 … The bars are counted from the last start at 1:1:1 (power-up, reset, stop), so B also fires on the first downbeat after each of them. Patch it into the reset of a sequencer or drum machine: it starts together with the counter and again with every 4-bar phrase.</li>
 </ul>
 <h3>Inputs and outputs</h3>
 <p>A double press on the slot button opens the applet menu with the inputs and outputs, as for any applet.</p>
@@ -216,21 +216,14 @@
   <tr><td>Clock</td><td>T1</td><td>Clock input, selectable as for any applet.</td></tr>
   <tr><td>Reset</td><td>T2</td><td>Reset input (chapter 2).</td></tr>
   <tr><td>C1, C2</td><td>–</td><td>CV inputs, not used by BeatCount.</td></tr>
-  <tr><td>A, B</td><td></td><td>Triggers as set on page 2: RST or beat clock.</td></tr>
+  <tr><td>A, B</td><td></td><td>A: the beat, divided or multiplied. B: every n bars (page 2).</td></tr>
 </table>
-<h4>More on the beat clock</h4>
-<ul>
-  <li><b>Independent of the display:</b> the rate only changes the output, not the counter.</li>
-  <li><b>Reference:</b> the rate refers to the counted beat, i.e. the note value of the time signature. In 7/8, <span class="k">x1</span> puts out eighths and <span class="k">x2</span> sixteenths.</li>
-  <li><b>Multiplying</b> needs enough clock pulses per beat: <span class="k">x4</span> needs at least 4. With a coarser clock, BeatCount puts out the closest possible rate, which at 1 PPQN is every pulse.</li>
-  <li><b>Dividing</b> counts beats since the last start or reset, across bar lines. <span class="k">/3</span> in 4/4 fires on beats 1, 4, 7, 10 … After a reset or stop, the division starts again on the downbeat.</li>
-</ul>
 
 <h3>Which clock is counted</h3>
 <ul>
-  <li><b>Pulses at the clock input</b> (T1 by default) take priority. BeatCount counts them directly, using the <b>PPQN from Clock Setup</b>.</li>
-  <li><b>Internal clock:</b> if no pulses arrive at the clock input for 2 seconds and Phazerville's internal clock is running, BeatCount follows the internal clock. The tempo then comes straight from it.</li>
-  <li><b>Back to 1:1:1:</b> when the internal clock starts or stops, and when BeatCount switches between the clock input and the internal clock.</li>
+  <li><b>Clock input</b> (T1 by default): BeatCount counts its pulses using the <b>PPQN from Clock Setup</b>.</li>
+  <li><b>Internal clock:</b> in Clock Setup, give BeatCount's clock input a multiplier (<span class="k">x1</span> = one pulse per quarter note, <span class="k">x4</span> = sixteenths). While Phazerville's internal clock runs, BeatCount then counts its pulses instead of the input; the PPQN doesn't matter for it.</li>
+  <li><b>Start:</b> when the internal clock starts, the next clock is the downbeat.</li>
 </ul>
 
 <h3>Setting the PPQN in Clock Setup</h3>
@@ -243,7 +236,7 @@
 <div class="box warn"><b>The factory setting is 4 PPQN.</b> If T1 gets one pulse per quarter note, set <span class="k">/1</span>; for a 24 PPQN clock, set <span class="k">/24</span>. If the value is wrong, BeatCount counts too slow or too fast. A typical symptom: 1:1 stays on screen for a long time, and the counter seems heavily delayed.</div>
 
 <h3>Saving your settings</h3>
-<p>Time signature, the output settings, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
+<p>Time signature, both outputs, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
 <ol>
   <li><b>Open the config menu:</b> <b>long-press B</b>. The first page is Load/Save.</li>
   <li><b>Choose save:</b> go to <b>Save</b> and push the encoder.</li>
@@ -255,7 +248,7 @@
   <tr><th style="width:16%"></th><th>1 (A)</th><th>2 (B)</th></tr>
   <tr><td>TRIG</td><td>Clock</td><td>Reset</td></tr>
   <tr><td>CV</td><td>–</td><td>–</td></tr>
-  <tr><td>OUT</td><td>Out A (default: beat clock x1)</td><td>Out B (default: RST)</td></tr>
+  <tr><td>OUT</td><td>Beat /16 … x8 (default: x1)</td><td>Every n bars (default: 4)</td></tr>
 </table>
 
 <!-- ============ 5 TEMPS UTILE ============ -->
@@ -306,10 +299,10 @@
 <p>A 24 PPQN master clock with reset, such as the Befaco Ark, drives both modules.</p>
 <ol>
   <li><b>Temps Utile:</b> clock into TR1, reset into TR2. In the Conf menu: <span class="k">TR1 global div = 24PPQ</span>, <span class="k">beat: clocks/beat = 1</span>, <span class="k">beat: beats/bar = 4</span>. On channel 1: <span class="k">clock src = TR1</span> and <span class="k">reset/mute = RST2</span>.</li>
-  <li><b>O.R.N.8:</b> Temps Utile channel 1 (quarter notes) into T1, and the master clock's reset into T2 as well. In Clock Setup, set the PPQN to <span class="k">/1</span>.</li>
+  <li><b>O.R.N.8:</b> the master clock into T1 through a mult, its reset into T2 as well. In Clock Setup, set the PPQN to <span class="k">/24</span>.</li>
   <li><b>Result:</b> both counters start on the downbeat with the master clock, show the same position and go back to 1:1:1 on stop.</li>
 </ol>
-<div class="box tip"><b>Variation:</b> if the O.R.N.8's T1 gets the 24 PPQN clock directly, for example through a mult, set <span class="k">/24</span> in Clock Setup.</div>
+<div class="box warn"><b>Don't clock the O.R.N.8 from the Temps Utile:</b> in tests with the Ark, Temps Utile channel 1 put out its first pulses about 2 beats late on the first run after power-up, so BeatCount started 2 beats late too. Later runs were in time. With the master clock directly at T1, BeatCount starts on time from the first run.</div>
 
 <h3>Phrase mixing</h3>
 <p>Set Count to <b>phrase</b>. The counter runs 1–32, and the boxes show the four 8-bar phrases. When the fourth box starts blinking, you have 8 bars left until the next block.</p>
@@ -318,7 +311,7 @@
 <p>For 7/8 on the O.R.N.8, set the time signature to 7/8. Output A puts out every eighth with <span class="k">x1</span> and every sixteenth with <span class="k">x2</span>. The beat circles show seven eighths in one row.</p>
 
 <h3>Restart and slow changes</h3>
-<p>Patch output B (RST) into a sequencer's reset, so it starts on the downbeat whenever the counter does. Output A at <span class="k">/4</span> or <span class="k">/8</span> can trigger slow changes, such as a random value or a mute; in 4/4, <span class="k">/4</span> fires on every downbeat.</p>
+<p>Output A at <span class="k">/4</span> or <span class="k">/8</span> can trigger slow changes, such as a random value or a mute. Patch output B into a sequencer's reset. With <span class="k">/4</span> the sequencer starts on the downbeat whenever the counter does, and again every 4 bars, so a 4-bar pattern stays in step. At <span class="k">/1</span>, B fires on every downbeat.</p>
 
 <!-- ============ 7 TROUBLESHOOTING ============ -->
 <h2 class="pb">7. Troubleshooting</h2>
@@ -330,7 +323,9 @@
   <tr><td>The downbeat is off</td><td>Patch a reset from the master clock into the reset input (O.R.N.8: T2; Temps Utile: TR2 with <span class="k">reset/mute = RST2</span>).</td></tr>
   <tr><td>Temps Utile: the reset does nothing</td><td>Channel 1's <span class="k">reset/mute</span> is set to <span class="k">-</span>. Set it to <span class="k">RST1</span> or <span class="k">RST2</span>.</td></tr>
   <tr><td>The counter jumps to 1:1:1 in the middle of a track</td><td>The clock had a gap longer than 2 seconds, or longer than four times the last pulse interval. Check the cable and the clock source.</td></tr>
-  <tr><td>The quarters jump with a slow clock</td><td>With fewer than 4 pulses per beat, the quarters are estimated. A finer clock makes them exact.</td></tr>
+  <tr><td>O.R.N.8: the quarter field stays at 1 or skips values</td><td>BeatCount counts the quarters from the clock pulses. Use at least 4 PPQN, 24 is best.</td></tr>
+  <tr><td>Temps Utile: the quarters jump with a slow clock</td><td>With fewer than 4 pulses per beat, the quarters are estimated. A finer clock makes them exact.</td></tr>
+  <tr><td>O.R.N.8: 2 beats late on the first run after power-up</td><td>T1 is clocked from a Temps Utile channel. Patch the master clock directly into T1 (chapter 6).</td></tr>
   <tr><td>Settings are gone after a restart</td><td>Save a preset (O.R.N.8: long-press B → Save; Temps Utile: settings menu → Save).</td></tr>
 </table>
 
@@ -345,7 +340,7 @@
   <tr><td>A + B together</td><td>Clock Setup (PPQN, internal clock)</td></tr>
   <tr><td>Long-press B</td><td>Config menu (save a preset)</td></tr>
   <tr><td>Inputs</td><td>T1 clock, T2 reset (changeable)</td></tr>
-  <tr><td>Outputs</td><td>each RST or beat clock /16 … x8; defaults A x1, B RST</td></tr>
+  <tr><td>Outputs</td><td>A beat /16 … x8, default x1; B every /1 … /32 bars, default /4</td></tr>
 </table>
 <h3>Temps Utile – Beat Counter</h3>
 <table>

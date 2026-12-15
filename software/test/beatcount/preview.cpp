@@ -24,8 +24,8 @@ struct Applet {
   bool started, pulse;
   int cursor;             // 0 = beats, 1 = note value, 2 = Out A, 3 = Out B, 4 = count mode, -1 = none
   bool editing;
-  int ratio_a = 1;        // page 2: outputs (>0: xN, <0: /N, 0: RST)
-  int ratio_b = 0;
+  int rate = 1;           // page 2: Out A (>0: xN, <0: /N)
+  int bars = 4;           //         Out B every n bars
   bool phrase = false;    //         count mode
 };
 
@@ -55,15 +55,13 @@ static void DrawApplet(weegfx::Graphics &g, int ox, const Applet &a) {
 
   if (a.cursor >= 2) {
     // page 2: settings, with the running count as text
-    char count[16];
-    for (int ch = 0; ch < 2; ++ch) {
-      const int ratio = ch ? a.ratio_b : a.ratio_a, y = 24 + ch * 10;
-      char r[5];
-      if (ratio) snprintf(r, sizeof r, "%c%d", ratio > 0 ? 'x' : '/', ratio > 0 ? ratio : -ratio);
-      else snprintf(r, sizeof r, "RST");
-      Print(g, ox + 1, y, ch ? "Out B" : "Out A"); Print(g, ox + 43, y, r);
-      if (a.cursor == 2 + ch) Cursor(g, ox + 43, y, (int)strlen(r) * 6, a.editing);
-    }
+    char count[16], r[5];
+    snprintf(r, sizeof r, "%c%d", a.rate > 0 ? 'x' : '/', a.rate > 0 ? a.rate : -a.rate);
+    Print(g, ox + 1, 24, "Out A"); Print(g, ox + 43, 24, r);
+    if (a.cursor == 2) Cursor(g, ox + 43, 24, (int)strlen(r) * 6, a.editing);
+    snprintf(r, sizeof r, "/%d", a.bars);
+    Print(g, ox + 1, 34, "Out B"); Print(g, ox + 43, 34, r);
+    if (a.cursor == 3) Cursor(g, ox + 43, 34, (int)strlen(r) * 6, a.editing);
     Print(g, ox + 1, 44, "Count"); Print(g, ox + 43, 44, a.phrase ? "Phr" : "End");
     if (a.cursor == 4) Cursor(g, ox + 43, 44, 18, a.editing);
     snprintf(count, sizeof count, "%d:%d:%d", a.bar, a.beat, a.quarter);
@@ -108,9 +106,9 @@ static void Blit(Image &img, const uint8_t *frame, int ox, int oy, int width_px,
 static void WriteSlots(weegfx::Graphics &gfx, const char *path, const Applet *a, int n, int S) {
   const int B = 20, cell = 64 * S + 2 * B;
   Image img(n * cell, cell);
-  uint8_t frame[weegfx::Graphics::kFrameSize];
+  uint8_t frame[weegfx::Graphics::kFrameSize * weegfx::Graphics::kNumScreens];
   for (int i = 0; i < n; ++i) {
-    gfx.Begin(frame, true);
+    gfx.Begin(frame, weegfx::CLEAR_FRAME_ENABLE);
     DrawApplet(gfx, 0, a[i]);
     gfx.End();
     Blit(img, frame, i * cell, 0, 64, S, B);
@@ -130,19 +128,19 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
   const int cell = 64 * S + 2 * B;
   Image img(4 * cell, 2 * cell);
   const Applet settings[2] = {
-    { 4, 4, 12, 3, 1, true, false, 3, false, 4, 0, false },
-    { 4, 4, 12, 3, 1, true, false, 4, true, 4, 0, true },
+    { 4, 4, 12, 3, 1, true, false, 3, false, 1, 4, false },
+    { 4, 4, 12, 3, 1, true, false, 4, true, 1, 4, true },
   };
-  uint8_t frame[weegfx::Graphics::kFrameSize];
+  uint8_t frame[weegfx::Graphics::kFrameSize * weegfx::Graphics::kNumScreens];
   for (int c = 0; c < 4; ++c) {
-    gfx.Begin(frame, true);
+    gfx.Begin(frame, weegfx::CLEAR_FRAME_ENABLE);
     DrawApplet(gfx, 0, applets[c]);
     gfx.End();
     Blit(img, frame, c * cell, 0, 64, S, B);
   }
   // page 2: one browsing, one editing the count mode
   for (int m = 0; m < 2; ++m) {
-    gfx.Begin(frame, true);
+    gfx.Begin(frame, weegfx::CLEAR_FRAME_ENABLE);
     DrawApplet(gfx, 0, settings[m]);
     gfx.End();
     Blit(img, frame, m * cell, cell, 64, S, B);
@@ -159,7 +157,7 @@ static void WriteOverview(weegfx::Graphics &gfx, const char *path) {
 //   settings.ppm   page 2: outputs and count mode
 static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const int S = 6;
-  uint8_t frame[weegfx::Graphics::kFrameSize];
+  uint8_t frame[weegfx::Graphics::kFrameSize * weegfx::Graphics::kNumScreens];
 
   // animation from the real counter
   Counter c; c.SetBeats(4); c.SetPulsesPerBeat(PulsesPerBeat(4, 4));
@@ -171,7 +169,7 @@ static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   for (int k = 0; k < 3 * 16; ++k) {
     Pulse(); Idle(400);  // ~25 ms in: the beat flash is still on
     const Applet a = { 4, 4, c.bar + 1, c.beat + 1, c.Quarter() + 1, true, c.pulse > 0, -1, false };
-    gfx.Begin(frame, true);
+    gfx.Begin(frame, weegfx::CLEAR_FRAME_ENABLE);
     Painter p{gfx, 0, 0};
     DrawApplet(gfx, 0, a);
     // phrase boxes again with the blink state of this frame (250 ms on/off)
@@ -196,7 +194,7 @@ static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   // bar 25: three phrases done, the last one starts (its box blinking, here off)
   {
     const Applet a = { 4, 4, 25, 1, 1, true, true, -1, false };
-    gfx.Begin(frame, true);
+    gfx.Begin(frame, weegfx::CLEAR_FRAME_ENABLE);
     DrawApplet(gfx, 0, a);
     gfx.clearRect(36, 13, 27, 7);
     Painter p{gfx, 0, 0};
@@ -210,13 +208,12 @@ static void WriteSite(weegfx::Graphics &gfx, const std::string &dir) {
   const Applet wait = { 4, 4, 1, 1, 1, false, false, -1, false };
   WriteSlots(gfx, (dir + "/waiting.ppm").c_str(), &wait, 1, S);
 
-  const Applet settings = { 4, 4, 12, 3, 1, true, false, 2, false, 1, 0, false };
+  const Applet settings = { 4, 4, 12, 3, 1, true, false, 2, false, 1, 4, false };
   WriteSlots(gfx, (dir + "/settings.ppm").c_str(), &settings, 1, S);
 }
 
 int main(int argc, char **argv) {
   weegfx::Graphics gfx;
-  gfx.Init();
   if (argc > 2 && std::string(argv[1]) == "--site") WriteSite(gfx, argv[2]);
   else WriteOverview(gfx, argv[1]);
   return 0;
