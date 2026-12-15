@@ -26,9 +26,10 @@
 // Out A: the beat, divided or multiplied (/16 ... x8, ClkDivMult as in Clock
 // Divider; default x1). Out B: one trigger every 1..32 bars, on the downbeat
 // (default every 4 bars).
+// Four phrase boxes of 1..16 bars each (default 8).
 // Page 1 (cursor on the time signature): the counter. Page 2 (cursor further
-// right): Out A, Out B and the count mode (endless, or phrase: 1..32 bars, then
-// 1 again).
+// right): Out A, Out B, the phrase length and the count mode (endless up to 999,
+// or phrase: 4 phrases, then 1 again).
 //
 // The counter and drawing code below is constexpr where it can be, and checked
 // at compile time by the static_asserts at the end of the beatcount namespace.
@@ -48,18 +49,20 @@ static constexpr uint8_t kNote[] = { 2, 4, 8, 16 };
 static constexpr int kNoteCount = sizeof(kNote) / sizeof(kNote[0]);
 
 static constexpr int kMaxBeats = 16;
-static constexpr int kPhraseBars = 8;     // one phrase indicator per 8 bars
-static constexpr int kPhrases = 4;        // 4 phrases = 32 bars, then it starts over
-static constexpr int kMaxBars = 992;      // endless count wraps to 1 after this (fits 3 digits)
-static constexpr int kPhraseCycleBars = kPhraseBars * kPhrases;  // phrase count: 1..32, then 1 again
+static constexpr int kPhraseBarsDefault = 8;  // bars per phrase box
+static constexpr int kPhraseBarsMax = 16;
+static constexpr int kPhrases = 4;        // 4 phrase boxes, then they start over
+static constexpr int kMaxBars = 999;      // endless count wraps to 1 after this (3 digits)
+// phrase count mode: 1 .. 4 phrases, then 1 again
+constexpr int PhraseCycleBars(int phrase_bars) { return phrase_bars * kPhrases; }
 static constexpr uint32_t kResetWindow = 83;  // ticks (~5 ms): a reset this late still counts the last clock as the downbeat
 static constexpr uint32_t kPulseTicks = 1700; // ~100 ms flash of the current beat
 // No clock for this long counts as a stop: back to 1:1. At least 2 s, or four
 // times the last clock interval for slow clocks.
 static constexpr uint32_t kMinStopTicks = 33333;
 
-static_assert(kMaxBars % kPhraseCycleBars == 0, "endless count must wrap on a phrase boundary");
 static_assert(kMaxBars <= 999, "bar field has 3 digits");
+static_assert(PhraseCycleBars(kPhraseBarsMax) <= kMaxBars, "phrase count fits the bar field");
 
 // Pulses per quarter note that Clock(0) delivers: the tocks of the running
 // clock when Clock Setup has a multiplier on the channel (xN = N per quarter;
@@ -99,24 +102,39 @@ constexpr int LoadRate(int stored) {
   return pos < kRateMin || pos > kRateMax ? 0 : pos;
 }
 
-// Out B: a trigger on the downbeat of every Nth bar since the count started
-static constexpr uint8_t kBars[] = { 1, 2, 4, 8, 16, 32 };
-static constexpr int kBarsCount = sizeof(kBars) / sizeof(kBars[0]);
-static constexpr int kBarsDefault = 2;  // every 4 bars
-static_assert(kBars[kBarsDefault] == 4, "default: every 4 bars");
-// Stored in 3 bits so that 0 (a preset of an earlier version) loads the default
-constexpr int SaveBars(int idx) { return idx ^ kBarsDefault; }
-constexpr int LoadBars(int stored) {
-  const int idx = stored ^ kBarsDefault;
-  return idx < kBarsCount ? idx : kBarsDefault;
+// Out B: a trigger on the downbeat of every Nth bar since the count started,
+// any N from 1 to 32
+static constexpr int kOutBMax = 32;
+static constexpr int kOutBDefault = 4;
+// Stored in 6 bits; 0 = a preset of an earlier version, which kept a 3-bit
+// index into { 1, 2, 4, 8, 16, 32 } (stored ^ 2, so 0 was every 4 bars)
+static constexpr uint8_t kLegacyBars[] = { 1, 2, 4, 8, 16, 32 };
+constexpr int SaveOutB(int n) { return n; }
+// (33..63 are never written; they read the legacy field like 0 does)
+constexpr int LoadOutB(int stored, int legacy) {
+  if (stored >= 1 && stored <= kOutBMax) return stored;
+  const int idx = legacy ^ 2;
+  return idx < 6 ? kLegacyBars[idx] : kOutBDefault;
+}
+// for older firmware: its 3-bit index if out_b is one of its values, else 0 (= every 4 bars)
+constexpr int SaveLegacyOutB(int n) {
+  for (int i = 0; i < 6; ++i) if (kLegacyBars[i] == n) return i ^ 2;
+  return 0;
+}
+// Phrase length: stored in 5 bits, 0 (an earlier preset) = 8 bars
+constexpr int SavePhrase(int bars) { return bars; }
+constexpr int LoadPhrase(int stored) {
+  return stored >= 1 && stored <= kPhraseBarsMax ? stored : kPhraseBarsDefault;
 }
 
 struct Counter {
   int beats = 4;          // numerator
   int pulses_per_beat = 1;
-  int max_bars = kMaxBars; // kMaxBars (endless) or kPhraseCycleBars
+  int max_bars = kMaxBars; // kMaxBars (endless) or PhraseCycleBars()
 
-  int bar = 0;            // 0-based
+  uint32_t run = 0;       // bars since the downbeat, 0-based, never wraps in practice:
+                          // phrase boxes and Out B follow this, not the shown bar
+  int bar = 0;            // 0-based, shown: run % max_bars
   int beat = 0;           // 0-based
   int sub = 0;            // pulse within the beat
   bool started = false;   // has seen a clock since the last reset
@@ -127,8 +145,15 @@ struct Counter {
 
   constexpr void Arm() { armed = true; }
 
+  // endless or phrase count changed: show the running count in the new range
+  constexpr void SetMaxBars(int n) {
+    max_bars = n < 1 ? 1 : n;
+    bar = (int)(run % (uint32_t)max_bars);
+  }
+
   // Transport stopped: show 1:1 again, the next clock is the downbeat.
   constexpr void Stop() {
+    run = 0;
     bar = beat = sub = 0;
     started = false;
     armed = true;
@@ -166,7 +191,8 @@ struct Counter {
     if (reset) {
       if (!clock && started && ticks_since_clock <= kResetWindow) {
         // the reset arrived just after the clock: that clock was the downbeat
-        const bool already = bar == 0 && beat == 0 && sub == 0;
+        // the real downbeat, not a wrapped bar 1 (Out B must still fire then)
+        const bool already = run == 0 && beat == 0 && sub == 0;
         Downbeat();
         if (!already) events |= EVENT_BAR | EVENT_BEAT;
       } else {
@@ -187,7 +213,8 @@ struct Counter {
         if (++beat >= beats) {
           beat = 0;
           events |= EVENT_BAR;
-          if (++bar >= max_bars) bar = 0;
+          ++run;
+          bar = (int)(run % (uint32_t)max_bars);
         }
       }
     }
@@ -198,19 +225,17 @@ private:
   constexpr void Downbeat() {
     armed = false;
     started = true;
+    run = 0;
     bar = beat = sub = 0;
     pulse = kPulseTicks;
   }
 };
 
-// Out B fires on the downbeat of bars 1, 1 + n, 1 + 2n ... of the count
+// Out B fires on the downbeat of bars 1, 1 + n, 1 + 2n ... since the downbeat,
+// whatever the shown count does when it wraps
 constexpr bool BarsOut(const Counter &c, uint8_t events, int n) {
-  return (events & EVENT_BAR) && c.bar % n == 0;
+  return (events & EVENT_BAR) && c.run % (uint32_t)n == 0;
 }
-static_assert([] {
-  for (int n : kBars) if (kMaxBars % n || kPhraseCycleBars % n) return false;
-  return true;
-}(), "Out B keeps its rhythm when the count wraps");
 
 // ---------------------------------------------------------------------------
 // Drawing. G needs Rect(x, y, w, h), in applet coordinates (64 px wide).
@@ -282,15 +307,16 @@ BEATCOUNT_UI void DrawBeats(G &g, int top, int beats, int current, bool pulse) {
   }
 }
 
-// Phrase indicator for phrase mixing: one small box per 8 bars, 32 bars in
-// all. Finished phrases are filled, the current one blinks, later ones are
-// empty. Area: x .. x + 26, y .. y + 6
+// Phrase indicator for phrase mixing: one small box per phrase (1..16 bars),
+// four in all, then they start over. Follows the bars since the downbeat, so
+// it stays in step when the shown count wraps. Finished phrases are filled, the
+// current one blinks, later ones are empty. Area: x .. x + 26, y .. y + 6
 static constexpr int kPhraseBoxW = 6, kPhraseBoxH = 7;
 
 template <typename G>
-BEATCOUNT_UI void DrawPhrases(G &g, int x, int y, int bar, bool started, bool blink_on) {
+BEATCOUNT_UI void DrawPhrases(G &g, int x, int y, uint32_t run, int phrase_bars, bool started, bool blink_on) {
   const int w = kPhraseBoxW, h = kPhraseBoxH, gap = 1;
-  const int current = started ? (bar / kPhraseBars) % kPhrases : -1;
+  const int current = started ? (int)((run / (uint32_t)phrase_bars) % kPhrases) : -1;
   for (int i = 0; i < kPhrases; ++i, x += w + gap) {
     if (i < current || (i == current && blink_on)) {
       g.Rect(x, y, w, h);
@@ -445,9 +471,14 @@ static_assert(ResetEvents(Idle(Clocks(k44, 1, 0), 10)) == EVENT_NONE, "late rese
 static_assert(ResetEvents(Idle(Clocks(k44, 3, 0), kResetWindow + 1)) == EVENT_NONE, "too late a reset waits for the next clock");
 
 // bar wrap and count modes
-static_assert(At(Clocks(Make(1), kMaxBars + 1, 0), 0, 0), "endless count wraps to 1 after kMaxBars");
-static_assert(At(Clocks(Make(4, 1, kPhraseCycleBars), 32 * 4, 0), 31, 3), "phrase count: 32:4 ...");
-static_assert(At(Clocks(Make(4, 1, kPhraseCycleBars), 32 * 4 + 1, 0), 0, 0), "... then 1:1 again");
+static_assert(At(Clocks(Make(1), kMaxBars, 0), kMaxBars - 1, 0), "endless count: bar 999 ...");
+static_assert(At(Clocks(Make(1), kMaxBars + 1, 0), 0, 0), "... then 1 again");
+static_assert(At(Clocks(Make(4, 1, PhraseCycleBars(8)), 32 * 4, 0), 31, 3), "phrase count (8 bars): 32:4 ...");
+static_assert(At(Clocks(Make(4, 1, PhraseCycleBars(8)), 32 * 4 + 1, 0), 0, 0), "... then 1:1 again");
+static_assert(At(Clocks(Make(4, 1, PhraseCycleBars(7)), 28 * 4 + 1, 0), 0, 0), "7-bar phrases: 28 bars, then 1 again");
+constexpr Counter WithMaxBars(Counter c, int n) { c.SetMaxBars(n); return c; }
+static_assert(WithMaxBars(Clocks(Make(1), 40, 0), PhraseCycleBars(8)).bar == 7, "endless -> phrase: bar 40 shows as 8");
+static_assert(WithMaxBars(WithMaxBars(Clocks(Make(1), 40, 0), 32), kMaxBars).bar == 39, "... and back: 40 again");
 
 // time signature changes
 static_assert(ShrinkBeats(Clocks(Make(7), 7), 3).beat == 2, "shorter bar: clamp to its last beat");
@@ -491,18 +522,38 @@ static_assert(NextClock(Clocks(Make(4, 24), 1)) == EVENT_NONE && NextClock(Clock
 static_assert(BarsFires(k44, 1, 4 * 8) == 8, "every bar");
 static_assert(BarsFires(k44, 4, 4 * 8) == 2, "every 4 bars: bars 1 and 5");
 static_assert(BarsFires(k44, 4, 4 * 4 + 1) == 2 && BarsFires(k44, 4, 4 * 4) == 1, "... the second on the downbeat of bar 5");
-static_assert(BarsFires(Make(4, 1, kPhraseCycleBars), 32, 4 * 64) == 2, "every 32 bars, also across the phrase wrap");
+static_assert(BarsFires(Make(4, 1, PhraseCycleBars(8)), 32, 4 * 64) == 2, "every 32 bars, also across the phrase wrap");
+static_assert(BarsFires(k44, 7, 4 * 21) == 3, "any n: every 7 bars, bars 1, 8, 15");
+static_assert(BarsFires(Make(1, 1, PhraseCycleBars(7)), 5, 35) == 7, "every 5 bars across a 28-bar phrase wrap");
+// across the endless wrap at 999: n = 7 goes on in step (bar 995 = run 994 = 7 * 142)
+static_assert(BarsFires(Clocks(Make(1), 994, 0), 7, 7) == 1 && BarsFires(Clocks(Make(1), 994, 0), 7, 8) == 2,
+              "Out B keeps its rhythm when the shown count wraps");
 static_assert(BarsFires(Clocks(k44, 6), 4, 1) == 0 && BarsFires(Idle(Reset(Clocks(k44, 6)), 500), 4, 1) == 1,
               "a reset starts the bars again: trigger on the next downbeat");
 static_assert(BarsOut(Reset(Idle(Clocks(k44, 6, 0), 40)), ResetEvents(Idle(Clocks(k44, 6, 0), 40)), 4),
               "reset just after a clock: trigger right away");
 static_assert(NextClock(NearStop(Clocks(k44, 6), 0)) == (EVENT_BAR | EVENT_BEAT), "after a stop: the next clock is a downbeat");
+// reset ~2.4 ms after the clock that wrapped a 7-bar phrase cycle to bar 1 (run 28):
+// that clock becomes the downbeat, so Out B /8 must fire although 28 % 8 != 0
+constexpr Counter kWrapped = Idle(Clocks(Make(4, 1, PhraseCycleBars(7)), 28 * 4 + 1, 0), 40);
+static_assert(kWrapped.bar == 0 && kWrapped.run == 28, "the phrase cycle wrapped to bar 1");
+static_assert(BarsOut(Reset(kWrapped), ResetEvents(kWrapped), 8), "reset just after a wrapped bar 1: trigger right away");
 static_assert([] {
-  for (int i = 0; i < kBarsCount; ++i) if (LoadBars(SaveBars(i)) != i || SaveBars(i) > 7) return false;
+  for (int n = 1; n <= kOutBMax; ++n) if (LoadOutB(SaveOutB(n), 0) != n || SaveOutB(n) > 63) return false;
   return true;
-}(), "Out B is saved and loaded in 3 bits");
-static_assert(LoadBars(0) == kBarsDefault, "a preset of an earlier version: every 4 bars");
-static_assert(LoadBars(SaveBars(kBarsCount)) == kBarsDefault, "an invalid stored value: the default");
+}(), "Out B is saved and loaded in 6 bits");
+static_assert([] {
+  for (int i = 0; i < 6; ++i) if (LoadOutB(0, SaveLegacyOutB(kLegacyBars[i])) != kLegacyBars[i]) return false;
+  return SaveLegacyOutB(7) == 0 && LoadOutB(0, SaveLegacyOutB(7)) == 4;
+}(), "downgrade: older firmware reads 1/2/4/8/16/32, anything else as every 4 bars");
+static_assert(LoadOutB(0, 0) == 4 && LoadOutB(0, 1 ^ 2) == 2 && LoadOutB(0, 5 ^ 2) == 32,
+              "a preset of an earlier version: its 3-bit Out B");
+static_assert(LoadOutB(0, 6 ^ 2) == kOutBDefault && LoadOutB(0, 7 ^ 2) == kOutBDefault && LoadOutB(40, 0) == 4, "an invalid stored value: the default");
+static_assert([] {
+  for (int n = 1; n <= kPhraseBarsMax; ++n) if (LoadPhrase(SavePhrase(n)) != n || SavePhrase(n) > 31) return false;
+  return true;
+}(), "phrase length is saved and loaded in 5 bits");
+static_assert(LoadPhrase(0) == 8 && LoadPhrase(17) == 8, "an earlier preset or an invalid value: 8 bars");
 
 // Out A rate
 static_assert(RateSteps(0) == 1 && RateSteps(-1) == 2 && RateSteps(kRateMin) == 16, "x1, /2 ... /16");
@@ -520,9 +571,9 @@ struct Recorder {
   int filled = 0;
   constexpr void Rect(int, int, int w, int h) { if (w == kPhraseBoxW && h == kPhraseBoxH) ++filled; }
 };
-constexpr int FilledPhrases(int bar, bool started, bool blink_on) {
+constexpr int FilledPhrases(int run, bool started, bool blink_on, int phrase_bars = 8) {
   Recorder r;
-  DrawPhrases(r, 0, 0, bar, started, blink_on);
+  DrawPhrases(r, 0, 0, run, phrase_bars, started, blink_on);
   return r.filled;
 }
 static_assert(FilledPhrases(0, true, false) == 0 && FilledPhrases(0, true, true) == 1, "bar 1: first box blinks");
@@ -530,6 +581,11 @@ static_assert(FilledPhrases(8, true, false) == 1, "bar 9: first box done");
 static_assert(FilledPhrases(31, true, false) == 3, "bar 32: three done, fourth blinks");
 static_assert(FilledPhrases(32, true, false) == 0, "bar 33: starts over");
 static_assert(FilledPhrases(5, false, true) == 0, "stopped: all empty");
+static_assert(FilledPhrases(6, true, false, 7) == 0 && FilledPhrases(7, true, false, 7) == 1, "7-bar phrases: bar 8 starts the second");
+static_assert(FilledPhrases(27, true, false, 7) == 3 && FilledPhrases(28, true, false, 7) == 0, "... bar 29 starts over");
+static_assert(FilledPhrases(1, true, false, 1) == 1 && FilledPhrases(4, true, false, 1) == 0, "1-bar phrases: one box per bar");
+// bar 999 -> 1 shown, but the boxes go on: run 999 with 7-bar phrases is box 3 (999 / 7 = 142 rem 5, 142 % 4 = 2)
+static_assert(FilledPhrases(999, true, false, 7) == 2, "boxes keep counting across the endless wrap");
 
 // layout: everything fits the 64 px applet
 constexpr bool LayoutFits() {
@@ -558,6 +614,7 @@ public:
     NOTE,
     OUT_A,      // page 2: Out A rate
     OUT_B,      //         Out B every n bars
+    PHRASE,     //         bars per phrase box
     COUNT_MODE, //         endless or phrase count
     CURSOR_LAST = COUNT_MODE
   };
@@ -592,8 +649,9 @@ private:
   int note_idx = 1;
   int rate = 0;          // Out A: beatcount::RateSteps(rate), x1 by default
   ClkDivMult out_a;
-  int bars_idx = beatcount::kBarsDefault;  // Out B: every kBars[bars_idx] bars
-  bool phrase = false;   // count 1..32 bars, then 1 again
+  int out_b = beatcount::kOutBDefault;           // Out B: every n bars
+  int phrase_bars = beatcount::kPhraseBarsDefault; // bars per phrase box
+  bool phrase = false;   // count 4 phrases, then 1 again
   beatcount::Counter counter;
 
   struct Painter {
@@ -609,7 +667,8 @@ FLASHMEM void BeatCount::Start() {
   beats = 4;
   note_idx = 1;   // x/4
   rate = 0;
-  bars_idx = beatcount::kBarsDefault;
+  out_b = beatcount::kOutBDefault;
+  phrase_bars = beatcount::kPhraseBarsDefault;
   phrase = false;
   counter = beatcount::Counter();
   ApplySettings();
@@ -624,10 +683,11 @@ FLASHMEM void BeatCount::Controller() {
 
   const uint8_t events = counter.Tick(Clock(0), Clock(1));
   const bool beat = events & beatcount::EVENT_BEAT;
-  // dividing counts beats from bar 1, so /n fires on the downbeat
-  if (beat && counter.bar == 0 && counter.beat == 0) out_a.Reset();
+  // dividing counts beats from the downbeat, so /n fires on it; not on a
+  // wrapped bar 1 (999 or a phrase cycle), where it would lose step
+  if (beat && counter.run == 0 && counter.beat == 0) out_a.Reset();
   if (out_a.Tick(beat)) ClockOut(0);
-  if (beatcount::BarsOut(counter, events, beatcount::kBars[bars_idx])) ClockOut(1);
+  if (beatcount::BarsOut(counter, events, out_b)) ClockOut(1);
 }
 
 FLASHMEM void BeatCount::View() {
@@ -643,7 +703,7 @@ FLASHMEM void BeatCount::View() {
 
   Painter p{this};
   // phrase boxes, right of the time signature; the current one blinks
-  beatcount::DrawPhrases(p, 36, 13, counter.bar, counter.started, CursorBlink());
+  beatcount::DrawPhrases(p, 36, 13, counter.run, phrase_bars, counter.started, CursorBlink());
 
   if (cursor >= OUT_A) {
     DrawSettings();
@@ -654,7 +714,7 @@ FLASHMEM void BeatCount::View() {
   beatcount::DrawCounter(p, 43, counter.bar + 1, counter.beat + 1, counter.Quarter() + 1, counter.beats);
 }
 
-// Page 2: the outputs and the count mode, with the running count as text below
+// Page 2: the outputs, the phrase length and the count mode
 FLASHMEM void BeatCount::DrawSettings() {
   gfxPrint(1, 24, "Out A");
   gfxPos(43, 24);
@@ -668,22 +728,23 @@ FLASHMEM void BeatCount::DrawSettings() {
   gfxPos(43, 34);
   gfxStartCursor();
   gfxPrint("/");
-  gfxPrint(beatcount::kBars[bars_idx]);
+  gfxPrint(out_b);
   gfxEndCursor(cursor == OUT_B);
 
-  gfxPrint(1, 44, "Count");
+  gfxPrint(1, 44, "Phrase");
   gfxPos(43, 44);
+  gfxStartCursor();
+  gfxPrint(phrase_bars);
+  gfxEndCursor(cursor == PHRASE);
+
+  gfxPrint(1, 54, "Count");
+  gfxPos(43, 54);
   gfxStartCursor();
   gfxPrint(phrase ? "Phr" : "End");
   gfxEndCursor(cursor == COUNT_MODE);
-  SetLabel(cursor == OUT_A ? "Beat rate" : (cursor == OUT_B ? "Bars/trig" : "End/32 bar"));
 
-  gfxPos(1, 55);
-  gfxPrint(counter.bar + 1);
-  gfxPrint(":");
-  gfxPrint(counter.beat + 1);
-  gfxPrint(":");
-  gfxPrint(counter.Quarter() + 1);
+  SetLabel(cursor == OUT_A ? "Beat rate" : cursor == OUT_B ? "Bars/trig"
+         : cursor == PHRASE ? "Bars/phr" : "End/4 phr");
 }
 
 // Aux button: restart the count on the next clock
@@ -708,7 +769,10 @@ FLASHMEM void BeatCount::OnEncoderMove(int direction) {
       rate = beatcount::StepRate(rate, direction);
       break;
     case OUT_B:
-      bars_idx = constrain(bars_idx + direction, 0, beatcount::kBarsCount - 1);
+      out_b = constrain(out_b + direction, 1, beatcount::kOutBMax);
+      break;
+    case PHRASE:
+      phrase_bars = constrain(phrase_bars + direction, 1, beatcount::kPhraseBarsMax);
       break;
     case COUNT_MODE:
       phrase = direction > 0;
@@ -723,8 +787,11 @@ FLASHMEM uint64_t BeatCount::OnDataRequest() {
   Pack(data, PackLocation {4, 2}, note_idx);
   // bits 9..12 and 14..17 held the output settings of earlier versions
   Pack(data, PackLocation {13, 1}, phrase);
-  Pack(data, PackLocation {18, 3}, beatcount::SaveBars(bars_idx));
+  // bits 18..20: Out B of the previous version, kept for a downgrade
+  Pack(data, PackLocation {18, 3}, beatcount::SaveLegacyOutB(out_b));
   Pack(data, PackLocation {21, 5}, beatcount::SaveRate(rate));
+  Pack(data, PackLocation {26, 6}, beatcount::SaveOutB(out_b));
+  Pack(data, PackLocation {32, 5}, beatcount::SavePhrase(phrase_bars));
   return data;
 }
 
@@ -732,8 +799,9 @@ FLASHMEM void BeatCount::OnDataReceive(uint64_t data) {
   beats = Unpack(data, PackLocation {0, 4}) + 1;
   note_idx = constrain((int)Unpack(data, PackLocation {4, 2}), 0, beatcount::kNoteCount - 1);
   phrase = Unpack(data, PackLocation {13, 1});
-  bars_idx = beatcount::LoadBars(Unpack(data, PackLocation {18, 3}));
   rate = beatcount::LoadRate(Unpack(data, PackLocation {21, 5}));
+  out_b = beatcount::LoadOutB(Unpack(data, PackLocation {26, 6}), Unpack(data, PackLocation {18, 3}));
+  phrase_bars = beatcount::LoadPhrase(Unpack(data, PackLocation {32, 5}));
   counter.Arm();
   ApplySettings();
 }
@@ -747,15 +815,14 @@ FLASHMEM void BeatCount::SetHelp() {
   help[HELP_OUT1]     = "Beat";  // divided / multiplied
   help[HELP_OUT2]     = "Bars";
   help[HELP_EXTRA1]   = "Aux: restart count";
-  help[HELP_EXTRA2]   = "Page 2: outs, count";
+  help[HELP_EXTRA2]   = "Pg2:outs,phrase,count";
   //                    "---------------------" <-- Extra text size guide
 }
 
 FLASHMEM void BeatCount::ApplySettings() {
   out_a.Set(beatcount::RateSteps(rate));
   counter.SetBeats(beats);
-  counter.max_bars = phrase ? beatcount::kPhraseCycleBars : beatcount::kMaxBars;
-  if (counter.bar >= counter.max_bars) counter.bar %= counter.max_bars;
+  counter.SetMaxBars(phrase ? beatcount::PhraseCycleBars(phrase_bars) : beatcount::kMaxBars);
 }
 
 #endif // BEATCOUNT_CORE_ONLY

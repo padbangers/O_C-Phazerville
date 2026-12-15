@@ -63,7 +63,7 @@
   <div class="brandband"><img src="padbangers-logo.png" alt="Padbangers"></div>
   <h1>Padbangers Beat Counter <span class="ver">1.0</span></h1>
   <div class="sub">Manual for the bar counter on O.R.N.8 (Phazerville) and Temps Utile</div>
-  <p>The Beat Counter shows in large digits where you are in the track: <b>bar : beat : quarter</b>. Four phrase boxes cover 32 bars. You see at a glance when the next phrase starts, so you know when to bring in the next track or switch parts. It is available for two modules:</p>
+  <p>The Beat Counter shows in large digits where you are in the track: <b>bar : beat : quarter</b>. Four phrase boxes cover 32 bars by default. You see at a glance when the next phrase starts, so you know when to bring in the next track or switch parts. It is available for two modules:</p>
   <ul>
     <li><b>O.R.N.8 / Ornament &amp; Crime with Teensy 4.1:</b> the <b>BeatCount</b> applet in Phazerville's Quadrants app, with time signature, beat circles and two trigger outputs: the beat (divided or multiplied) and every n bars.</li>
     <li><b>Temps Utile:</b> a full-screen screensaver in the Padbangers Edition.</li>
@@ -73,7 +73,7 @@
     <li><b>Follows the clock,</b> at an adjustable resolution (PPQN).</li>
     <li><b>Reset:</b> a reset signal goes back to the downbeat.</li>
     <li><b>Clock stop:</b> when the clock stops, the counter goes back to <b>1:1:1</b>.</li>
-    <li><b>Count mode:</b> endless, or in phrases (bars 1–32, then 1 again).</li>
+    <li><b>Count mode:</b> endless, or in phrases (four phrases, then bar 1 again).</li>
   </ul>
   <div class="meta">
     O.R.N.8: release <span class="k">beatcount-1.0</span> (Phazerville v2.0.3 + BeatCount + Octopus), Teensy 4.1<br>
@@ -109,13 +109,13 @@
 <p>All digits have the same width. That's why the <b>1</b> has a foot and a flag.</p>
 
 <h3>The phrase boxes</h3>
-<p>Four small boxes stand for <b>8 bars</b> each, 32 bars in all.</p>
+<p>Four small boxes stand for one phrase of <b>8 bars</b> each, 32 bars in all. On the O.R.N.8 you set the phrase length on page 2 (1–16 bars), e.g. 7 for 7-bar phrases; a block is then 28 bars long.</p>
 <ul>
   <li><b>Filled:</b> this phrase is over.</li>
   <li><b>Blinking:</b> you are in this phrase.</li>
   <li><b>Empty:</b> this phrase is still to come.</li>
 </ul>
-<p>After bar 32 the boxes start over. All four are empty before the first clock, and again after a reset or a clock stop.</p>
+<p>After the fourth box (bar 32) they start over. All four are empty before the first clock, and again after a reset or a clock stop.</p>
 <div class="box tip"><b>Tip:</b> when the fourth box starts blinking, the last 8 bars of the 32-bar block have begun. That's the classic moment to get the next track ready.</div>
 
 <figure class="fig">
@@ -153,8 +153,8 @@
 <h3>Count mode: endless or phrase</h3>
 <table>
   <tr><th style="width:18%">Setting</th><th>Behaviour</th></tr>
-  <tr><td>Endless</td><td>The bar keeps counting: up to 992 on the O.R.N.8, up to 9984 on the Temps Utile, then 1 again. Both limits are multiples of 32, so the phrase boxes stay in step.</td></tr>
-  <tr><td>Phrase</td><td>The bar runs from 1 to 32 and then starts again at 1. The bar number always matches the position in the 32-bar block.</td></tr>
+  <tr><td>Endless</td><td>The bar keeps counting: up to 999 on the O.R.N.8, up to 9984 on the Temps Utile, then 1 again. The phrase boxes and the outputs count on from the downbeat and stay in step, even when the bar number wraps.</td></tr>
+  <tr><td>Phrase</td><td>The bar runs over four phrases (1–32 with 8-bar phrases, 1–28 with 7-bar phrases) and then starts again at 1. The bar number always matches the position in the block.</td></tr>
 </table>
 
 <!-- ============ 3 ORN8 INSTALLATION ============ -->
@@ -173,7 +173,7 @@
 
 <figure class="fig">
   <img src="oc-beatcount.png" style="width:100%">
-  <figcaption><b>Top:</b> four slots with BeatCount in 4/4, 7/8, 12/8 and 13/16. The rightmost slot is waiting for the clock. <b>Bottom:</b> page 2 with the settings, browsing on the left and editing “Count” on the right.</figcaption>
+  <figcaption><b>Top:</b> four slots with BeatCount in 4/4, 7/8, 12/8 and 13/16. The rightmost slot is waiting for the clock. <b>Bottom:</b> page 2 with the settings, browsing the phrase length on the left and editing “Count” on the right.</figcaption>
 </figure>
 
 <h3>The slot display</h3>
@@ -181,7 +181,7 @@
   <tr><th style="width:22%">Area</th><th>Contents</th></tr>
   <tr><td>Header</td><td>“BeatCount”</td></tr>
   <tr><td>Time signature (top left)</td><td>Beats per bar (1–16) / note value (2, 4, 8, 16), for example <span class="k">7/8</span>. This is where you set the time signature.</td></tr>
-  <tr><td>Phrase boxes (top right)</td><td>Four boxes of 8 bars each (chapter 1).</td></tr>
+  <tr><td>Phrase boxes (top right)</td><td>Four boxes of one phrase each, 8 bars by default (chapter 1).</td></tr>
   <tr><td>Beat circles</td><td>One circle per beat. The current beat is filled and flashes slightly larger as it starts. Beat 1 carries a dot. Up to 8 beats sit in one row; more are split over two rows: 12 = 6 + 6, 13 = 7 + 6, 16 = 8 + 8.</td></tr>
   <tr><td>Counter (bottom)</td><td>Bar : beat : quarter. From 10 beats per bar, the digits get a little narrower.</td></tr>
 </table>
@@ -189,7 +189,7 @@
 <h3>Controls in the slot</h3>
 <table>
   <tr><th style="width:30%">Action</th><th>Effect</th></tr>
-  <tr><td>Turn the encoder</td><td>Move the cursor: beats per bar, note value, then on to page 2 (Out A, Out B, Count).</td></tr>
+  <tr><td>Turn the encoder</td><td>Move the cursor: beats per bar, note value, then on to page 2 (Out A, Out B, Phrase, Count).</td></tr>
   <tr><td>Push the encoder</td><td>Edit the value. Turning changes it, pushing again ends editing.</td></tr>
   <tr><td>Slot button while editing</td><td><b>Restart the counter:</b> the next clock is the downbeat. Editing ends.</td></tr>
   <tr><td>Double press on the slot button</td><td>Applet menu: inputs and outputs, as for any applet.</td></tr>
@@ -197,17 +197,18 @@
 <p>The <b>note value</b> sets what one beat is. In 7/8 a beat is an eighth note, so a bar has seven eighths. The PPQN always refers to quarter notes: at 24 PPQN an eighth is 12 pulses long and a sixteenth 6.</p>
 
 <h3>Page 2: settings</h3>
-<p>Turn the cursor past the note value to reach page 2. The time signature and the phrase boxes stay on top; the counter keeps running and is shown as text at the bottom. Turn back to return to the counter.</p>
+<p>Turn the cursor past the note value to reach page 2. The time signature and the phrase boxes stay on top; the counter keeps running in the background. Turn back to return to the counter.</p>
 <table>
   <tr><th style="width:16%">Field</th><th style="width:16%">Default</th><th>Function</th></tr>
   <tr><td>Out A</td><td>x1</td><td>Output A: the beat, <span class="k">/16 … /2 x1 x2 … x8</span>. Turning right goes faster.</td></tr>
-  <tr><td>Out B</td><td>/4</td><td>Output B: a trigger every <span class="k">/1 /2 /4 /8 /16 /32</span> bars.</td></tr>
-  <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endless, <span class="k">Phr</span> = phrase (bars 1–32, chapter 2).</td></tr>
+  <tr><td>Out B</td><td>/4</td><td>Output B: a trigger every n bars, <span class="k">/1 … /32</span>, any number.</td></tr>
+  <tr><td>Phrase</td><td>8</td><td>Bars per phrase box, <span class="k">1 … 16</span>.</td></tr>
+  <tr><td>Count</td><td>End</td><td><span class="k">End</span> = endless (1–999), <span class="k">Phr</span> = phrase (four phrases, chapter 2).</td></tr>
 </table>
 <h4>The outputs</h4>
 <ul>
-  <li><b>Out A:</b> the beat, i.e. every note of the time signature's note value (eighths in 7/8), divided or multiplied. <b>Dividing</b> counts beats from bar 1, across bar lines: <span class="k">/3</span> in 4/4 fires on beats 1, 4, 7, 10 … <b>Multiplying</b> spreads the pulses evenly over the measured time between two beats, as in Phazerville's Clock Divider, so it also works with a 1 PPQN clock. It needs one beat to measure the tempo.</li>
-  <li><b>Out B:</b> a trigger on the downbeat of bar 1 and then of every nth bar: with <span class="k">/4</span> on bars 1, 5, 9 … The bars are counted from the last start at 1:1:1 (power-up, reset, stop), so B also fires on the first downbeat after each of them. Patch it into the reset of a sequencer or drum machine: it starts together with the counter and again with every 4-bar phrase.</li>
+  <li><b>Out A:</b> the beat, i.e. every note of the time signature's note value (eighths in 7/8), divided or multiplied. <b>Dividing</b> counts beats from the downbeat (1:1:1), across bar lines: <span class="k">/3</span> in 4/4 fires on beats 1, 4, 7, 10 … <b>Multiplying</b> spreads the pulses evenly over the measured time between two beats, as in Phazerville's Clock Divider, so it also works with a 1 PPQN clock. It needs one beat to measure the tempo.</li>
+  <li><b>Out B:</b> a trigger on the downbeat of bar 1 and then of every nth bar: with <span class="k">/4</span> on bars 1, 5, 9 … The bars are counted from the last start at 1:1:1 (power-up, reset, stop), so B also fires on the first downbeat after each of them. Patch it into the reset of a sequencer or drum machine: it starts together with the counter and again with every 4-bar phrase. Odd values such as <span class="k">/7</span> work just as well.</li>
 </ul>
 <h3>Inputs and outputs</h3>
 <p>A double press on the slot button opens the applet menu with the inputs and outputs, as for any applet.</p>
@@ -236,7 +237,7 @@
 <div class="box warn"><b>The factory setting is 4 PPQN.</b> If T1 gets one pulse per quarter note, set <span class="k">/1</span>; for a 24 PPQN clock, set <span class="k">/24</span>. If the value is wrong, BeatCount counts too slow or too fast. A typical symptom: 1:1 stays on screen for a long time, and the counter seems heavily delayed.</div>
 
 <h3>Saving your settings</h3>
-<p>Time signature, both outputs, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
+<p>Time signature, both outputs, phrase length, count mode, the inputs and the PPQN from Clock Setup are stored with the <b>Quadrants preset</b>:</p>
 <ol>
   <li><b>Open the config menu:</b> <b>long-press B</b>. The first page is Load/Save.</li>
   <li><b>Choose save:</b> go to <b>Save</b> and push the encoder.</li>
