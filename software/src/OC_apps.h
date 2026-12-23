@@ -113,6 +113,36 @@ public:
 
   virtual void HandleMIDIMessage(const HS::MIDIMessage &) { }
 
+  // --- Save/Load menu (long-press Z) ---
+  // Parts of an app preset that can be saved or loaded on their own.
+  enum PresetPart : uint8_t {
+    PRESET_ALL,
+    PRESET_CLOCK,    // clock + globals
+    PRESET_APPLETS,  // all applets
+    // Libraries apart from the presets, one for applets and one for audio
+    // chains: each part saves from its position or channel and loads into it.
+    PRESET_APPLET_A, PRESET_APPLET_B, PRESET_APPLET_X, PRESET_APPLET_Y,
+    PRESET_AUDIO,    // both audio channels, part of the presets
+    PRESET_AUDIO_L, PRESET_AUDIO_R,
+    PRESET_PART_COUNT
+  };
+  static_assert(PRESET_PART_COUNT <= 16, "preset_parts() is a 16-bit mask");
+  static constexpr int kPresetSlots = 32;
+
+  // Bitmask of (1 << PresetPart) this app can save and load; 0 = no presets.
+  virtual uint16_t preset_parts() const { return 0; }
+  virtual int current_preset() const { return -1; }
+  virtual bool preset_part_filled(PresetPart, int /*slot*/) const { return false; }
+  // Draws what a slot holds into the panel at x,y (88 x 40 pixels).
+  // page counts up about once per second, for contents that need more pages.
+  virtual void DrawPresetInfo(PresetPart, int /*slot*/, int /*x*/, int /*y*/, uint32_t /*page*/) const { }
+  // Parts where each slot holds one thing show it on the slot's own line
+  // (x,y of that line, 84 pixels wide) instead of in the panel.
+  virtual bool preset_part_one_line(PresetPart) const { return false; }
+  virtual void DrawPresetLine(PresetPart, int /*slot*/, int /*x*/, int /*y*/) const { }
+  virtual bool SavePresetPart(PresetPart, int /*slot*/) { return false; }
+  virtual void LoadPresetPart(PresetPart, int /*slot*/) { }
+
 private:
   const uint16_t id_;
   const char * const name_;

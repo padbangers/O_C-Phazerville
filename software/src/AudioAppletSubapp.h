@@ -433,7 +433,7 @@ public:
     STEREO_APPLET_PARAMS = 5,
   };
 
-  enum AudioConfigMainKeys : uint8_t { STEREO_MODE_FLAGS };
+enum AudioConfigMainKeys : uint8_t { STEREO_MODE_FLAGS };
 
   constexpr uint16_t key(uint8_t section, uint8_t key) const {
     return (section << 8) | key;
@@ -442,6 +442,96 @@ public:
   // Returns a reference to the filtered peak dB value for a given side and slot. useful if we want to stop processing at some gated value without instantiating a whole applet.
   float& get_peak_db(HEM_SIDE side, size_t slot) {
     return lpf_peak_db[side][slot];
+  }
+
+  // --- read a saved preset without loading it (for the Save/Load menu) ---
+  bool PresetSaved(int id) const {
+    uint64_t data;
+    return PhzConfig::getValue((id << 11) | key(MAIN, STEREO_MODE_FLAGS), data);
+  }
+  // Name of the applet in stage `slot` of channel `ch` of a saved preset.
+  // is_stereo is set when that stage holds one stereo applet for both channels.
+  FLASHMEM const char* PresetAppletName(int id, size_t slot, HEM_SIDE ch, bool &is_stereo) {
+    const uint16_t preset_key = id << 11;
+    uint64_t flags = 0, data = 0;
+    PhzConfig::getValue(preset_key | key(MAIN, STEREO_MODE_FLAGS), flags);
+    is_stereo = (flags >> slot) & 1;
+    if (is_stereo) {
+      PhzConfig::getValue(preset_key | key(STEREO_APPLETS, slot), data);
+      return stereo_applets.getName(get_stereo_applet_ix_by_id(slot, data, 0));
+    }
+    PhzConfig::getValue(preset_key | key(MONO_APPLETS, slot + ch * Slots), data);
+    return mono_applets.getName(get_mono_applet_ix_by_id(ch, slot, data, 0));
+  }
+  static constexpr size_t NumSlots() { return Slots; }
+
+  // --- Chain library (Save/Load menu): one channel's chain per slot, apart
+  // from the presets, loadable into either channel. Keys 0x700-0x7FF of a slot.
+  enum ChainKeys : uint16_t {
+    CHAIN_FLAGS = 0x700,         // stages holding a stereo applet
+    CHAIN_MONO = 0x710,          // + stage: mono applet id
+    CHAIN_MONO_PARAMS = 0x720,   // + stage * APPLET_CONFIG_SIZE
+    CHAIN_STEREO = 0x740,        // + stage: stereo applet id
+    CHAIN_STEREO_PARAMS = 0x750, // + stage * APPLET_CONFIG_SIZE
+  };
+
+  bool ChainSaved(int id) const {
+    uint64_t data;
+    return PhzConfig::getValue((id << 11) | CHAIN_FLAGS, data);
+  }
+  FLASHMEM const char* ChainAppletName(int id, size_t slot, bool &is_stereo) {
+    const uint16_t k = id << 11;
+    uint64_t flags = 0, data = 0;
+    PhzConfig::getValue(k | CHAIN_FLAGS, flags);
+    is_stereo = (flags >> slot) & 1;
+    if (is_stereo) {
+      PhzConfig::getValue(k | (CHAIN_STEREO + slot), data);
+      return stereo_applets.getName(get_stereo_applet_ix_by_id(slot, data, 0));
+    }
+    PhzConfig::getValue(k | (CHAIN_MONO + slot), data);
+    return mono_applets.getName(get_mono_applet_ix_by_id(LEFT_HEMISPHERE, slot, data, 0));
+  }
+  // A stereo stage covers both channels, so it is saved and loaded as such.
+  FLASHMEM void SaveChain(int id, HEM_SIDE side) {
+    static_assert(CHAIN_MONO_PARAMS + Slots * APPLET_CONFIG_SIZE <= CHAIN_STEREO, "chain keys overlap");
+    static_assert(CHAIN_STEREO_PARAMS + Slots * APPLET_CONFIG_SIZE <= 0x800, "chain keys must stay in a slot");
+    const uint16_t k = id << 11;
+    PhzConfig::setValue(k | CHAIN_FLAGS, (uint64_t)stereo);
+    for (size_t slot = 0; slot < Slots; ++slot) {
+      if (IsStereo(slot)) {
+        auto& app = get_selected_stereo_applet(slot);
+        PhzConfig::setValue(k | (CHAIN_STEREO + slot), app.applet_id());
+        SaveAppletData(k | (CHAIN_STEREO_PARAMS + slot * APPLET_CONFIG_SIZE), app, slot);
+      } else {
+        auto& app = get_selected_mono_applet(side, slot);
+        PhzConfig::setValue(k | (CHAIN_MONO + slot), app.applet_id());
+        SaveAppletData(k | (CHAIN_MONO_PARAMS + slot * APPLET_CONFIG_SIZE), app, slot);
+      }
+    }
+  }
+  FLASHMEM void LoadChain(int id, HEM_SIDE side) {
+    const uint16_t k = id << 11;
+    uint64_t flags = 0, data;
+    if (!PhzConfig::getValue(k | CHAIN_FLAGS, flags)) return;
+    for (size_t slot = 0; slot < Slots; ++slot) {
+      const bool st = (flags >> slot) & 1;
+      if (st != IsStereo(slot)) {
+        stereo ^= 1 << slot;
+        SwapMonoStereo(slot);
+      }
+      data = 0; // input/passthrough if nothing is found
+      if (st) {
+        PhzConfig::getValue(k | (CHAIN_STEREO + slot), data);
+        ChangeStereoApplet(LEFT_HEMISPHERE, slot, get_stereo_applet_ix_by_id(slot, data, 0));
+        if (data)
+          LoadAppletData(k | (CHAIN_STEREO_PARAMS + slot * APPLET_CONFIG_SIZE), get_selected_stereo_applet(slot), slot);
+      } else {
+        PhzConfig::getValue(k | (CHAIN_MONO + slot), data);
+        ChangeMonoApplet(side, slot, get_mono_applet_ix_by_id(side, slot, data, 0));
+        if (data)
+          LoadAppletData(k | (CHAIN_MONO_PARAMS + slot * APPLET_CONFIG_SIZE), get_selected_mono_applet(side, slot), slot);
+      }
+    }
   }
 
   FLASHMEM void LoadPreset(int id) {

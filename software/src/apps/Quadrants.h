@@ -38,6 +38,16 @@ OC_APP_CLASS(AppQuadrants, TWOCCS("QS"), "Quadrants", "4x Applets"),
 public:
   OC_APP_INTERFACE_DECLARE(AppQuadrants, 0);
 
+    // Save/Load menu (long-press Z), see OC_app_base.cpp
+    uint16_t preset_parts() const override { return (1 << PRESET_PART_COUNT) - 1; } // all
+    bool preset_part_one_line(PresetPart part) const override { return LibraryPosition(part) >= 0; }
+    void DrawPresetLine(PresetPart part, int slot, int x, int y) const override;
+    int current_preset() const override { return preset_id; }
+    bool preset_part_filled(PresetPart part, int slot) const override;
+    void DrawPresetInfo(PresetPart part, int slot, int x, int y, uint32_t page) const override;
+    bool SavePresetPart(PresetPart part, int slot) override;
+    void LoadPresetPart(PresetPart part, int slot) override;
+
     FLASHMEM void Start() {
         audio_app.Init();
 
@@ -174,7 +184,13 @@ public:
         // 512-522
         // 768-778
         // 1024+
-        // ... check AudioAppletSubapp to be sure!
+        // ... check AudioAppletSubapp to be sure! (sections 1-5: up to 0x5FF)
+
+        // 0x600+ = Applet library, apart from the presets: one applet per slot,
+        // in the 11-bit range of each preset slot (Save/Load menu, long-press Z)
+        LIBRARY_APPLET_KEY  = 0x600, // applet id
+        LIBRARY_DATA_KEY    = 0x601, // OnDataRequest()
+        LIBRARY_OUTPUTS_KEY = 0x602, // slew, atten, out skip, in skip of its 2 channels
 
         GAMEPAD_MAPS_KEY = 600,
 
@@ -1700,6 +1716,10 @@ private:
         gfxDisplayInputMapEditor();
     }
 
+    // Applet library part -> applet position 0..3 (A B X Y), or -1
+    static int LibraryPosition(PresetPart part) {
+      return (part >= PRESET_APPLET_A && part <= PRESET_APPLET_Y) ? part - PRESET_APPLET_A : -1;
+    }
     bool isValidPreset(int id) const {
       uint64_t data;
       return PhzConfig::getValue(id << 11 | APPLET_METADATA_KEY, data);
@@ -1760,6 +1780,220 @@ private:
         }
     }
 };
+
+////////////////////////////////////////////////////////////////////////////////
+//// Save/Load menu (long-press Z)
+////////////////////////////////////////////////////////////////////////////////
+static_assert(OC::AppBase::kPresetSlots == QUAD_PRESET_COUNT, "Save/Load menu shows one line per preset");
+static_assert(AppQuadrants::LIBRARY_OUTPUTS_KEY < 0x800, "library keys must stay in the 11 bits of a slot");
+static_assert(AppQuadrants::LIBRARY_APPLET_KEY > 0x5FF, "library keys must stay above the audio sections 1-5");
+static_assert(AppQuadrants::LIBRARY_OUTPUTS_KEY < decltype(audio_app)::CHAIN_FLAGS, "applet library and audio chain library overlap");
+
+// Applet library entry: which applet, its settings, and its two output channels
+FLASHMEM
+void AppQuadrants::DrawPresetLine(PresetPart part, int slot, int x, int y) const {
+  const int pos = LibraryPosition(part);
+  if (pos < 0) return;
+  uint64_t id = 0;
+  PhzConfig::getValue(slot << 11 | LIBRARY_APPLET_KEY, id);
+  const int index = HS::get_applet_index_by_id(id);
+  // lightning = the same applet as now at this position: loading keeps it, changes only its settings
+  if (index == active_applet_index[pos]) gfxIcon(x, y, ZAP_ICON);
+  gfxPrint(x + 10, y, HS::get_applet_name(index));
+}
+
+FLASHMEM
+bool AppQuadrants::preset_part_filled(PresetPart part, int slot) const {
+  uint64_t data;
+  switch (part) {
+    case PRESET_ALL:
+    case PRESET_APPLETS: return isValidPreset(slot);
+    case PRESET_CLOCK:   return PhzConfig::getValue(slot << 11 | CLOCK_DATA_KEY, data);
+    case PRESET_AUDIO:   return audio_app.PresetSaved(slot);
+    case PRESET_AUDIO_L:
+    case PRESET_AUDIO_R: return audio_app.ChainSaved(slot); // one library for both
+    case PRESET_APPLET_A:
+    case PRESET_APPLET_B:
+    case PRESET_APPLET_X:
+    case PRESET_APPLET_Y: return PhzConfig::getValue(slot << 11 | LIBRARY_APPLET_KEY, data); // one library for all 4
+    default:             return false;
+  }
+}
+
+FLASHMEM
+void AppQuadrants::DrawPresetInfo(PresetPart part, int slot, int x, int y, uint32_t page) const {
+  const uint16_t preset_key = slot << 11;
+  switch (part) {
+    case PRESET_ALL:
+    case PRESET_APPLETS: {
+      const char * const sides[] = { "A ", "B ", "X ", "Y " };
+      for (size_t h = 0; h < APPLET_SLOTS; ++h) {
+        gfxPrint(x, y + 1 + h * 10, sides[h]);
+        gfxPrint(GetAppletName(slot, h));
+      }
+      break;
+    }
+    case PRESET_CLOCK: {
+      uint64_t clock = 0, globals = 0;
+      PhzConfig::getValue(preset_key | CLOCK_DATA_KEY, clock);
+      PhzConfig::getValue(preset_key | GLOBALS_KEY, globals);
+      // field layout: ClockSetup::OnDataRequest() / GetGlobals()
+      gfxPrint(x, y + 1, int(Unpack(clock, PackLocation{0, 9})));
+      gfxPrint(" BPM");
+      gfxPrint(x, y + 11, "Shuffle ");
+      gfxPrint(int(Unpack(clock, PackLocation{9, 7})));
+      gfxPrint(x, y + 21, "PPQN ");
+      gfxPrint(int(Unpack(clock, PackLocation{40, 5})));
+      gfxPrint(x, y + 31, "Trig ");
+      gfxPrint(int(Unpack(globals, PackLocation{4, 7})));
+      gfxPrint("ms");
+      break;
+    }
+    case PRESET_AUDIO: {
+      // 5 stages per channel: one channel at a time, flipping every second
+      const HEM_SIDE ch = HEM_SIDE(page & 1);
+      for (size_t s = 0; s < audio_app.NumSlots(); ++s) {
+        bool stereo = false;
+        const char *name = audio_app.PresetAppletName(slot, s, ch, stereo);
+        gfxPrint(x, y + s * 8, name);
+        if (stereo) gfxPrint(" (st)");
+      }
+      gfxPrint(x + 74, y, ch ? "R" : "L");
+      gfxInvert(x + 73, y - 1, 8, 10);
+      break;
+    }
+    case PRESET_AUDIO_L:
+    case PRESET_AUDIO_R:
+      for (size_t s = 0; s < audio_app.NumSlots(); ++s) {
+        bool stereo = false;
+        gfxPrint(x, y + s * 8, audio_app.ChainAppletName(slot, s, stereo));
+        if (stereo) gfxPrint(" (st)");
+      }
+      break;
+    default: break;
+  }
+}
+
+FLASHMEM
+bool AppQuadrants::SavePresetPart(PresetPart part, int slot) {
+  if (slot < 0 || slot >= QUAD_PRESET_COUNT) return false;
+  const uint16_t preset_key = slot << 11;
+  switch (part) {
+    case PRESET_ALL:
+      StoreToPreset(slot); // also writes the file and makes it the current preset
+      return true;
+    case PRESET_CLOCK:
+      PhzConfig::setValue(preset_key | CLOCK_DATA_KEY, ClockSetup_instance.OnDataRequest());
+      PhzConfig::setValue(preset_key | GLOBALS_KEY, ClockSetup_instance.GetGlobals());
+      break;
+    case PRESET_APPLETS: {
+      uint64_t ids = 0;
+      for (size_t h = 0; h < APPLET_SLOTS; ++h) {
+        const int index = active_applet_index[h];
+        Pack(ids, PackLocation{h * 8, 8}, HS::appletIds[index]);
+        applet_data[h] = HS::get_applet(index, HEM_SIDE(h))->OnDataRequest();
+        PhzConfig::setValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
+      }
+      PhzConfig::setValue(preset_key | APPLET_METADATA_KEY, ids);
+      break;
+    }
+    case PRESET_AUDIO:
+      audio_app.SavePreset(slot);
+      break;
+    case PRESET_AUDIO_L:
+    case PRESET_AUDIO_R: // from this channel
+      audio_app.SaveChain(slot, part == PRESET_AUDIO_L ? LEFT_HEMISPHERE : RIGHT_HEMISPHERE);
+      break;
+    case PRESET_APPLET_A:
+    case PRESET_APPLET_B:
+    case PRESET_APPLET_X:
+    case PRESET_APPLET_Y: { // from this position
+      const int pos = LibraryPosition(part);
+      const int index = active_applet_index[pos];
+      uint64_t outputs = 0;
+      ForEachChannel(ch) { // the same values Paste copies
+        const int c = ch + pos * 2;
+        const size_t o = ch * 32;
+        Pack(outputs, PackLocation{o + 0, 8}, static_cast<uint8_t>(HS::frame.output_slew[c]));
+        Pack(outputs, PackLocation{o + 8, 8}, static_cast<uint8_t>(HS::frame.output_atten[c]));
+        Pack(outputs, PackLocation{o + 16, 8}, HS::frame.clockoutskip[c]);
+        Pack(outputs, PackLocation{o + 24, 8}, HS::frame.clockinskip[c]);
+      }
+      PhzConfig::setValue(preset_key | LIBRARY_APPLET_KEY, HS::appletIds[index]);
+      PhzConfig::setValue(preset_key | LIBRARY_DATA_KEY, active_applet[pos]->OnDataRequest());
+      PhzConfig::setValue(preset_key | LIBRARY_OUTPUTS_KEY, outputs);
+      break;
+    }
+    default:
+      return false;
+  }
+  // a partial save keeps the current preset number
+  return SDcard_Ready ? PhzConfig::save_config(bank_filename, SD)
+                      : PhzConfig::save_config(bank_filename);
+}
+
+FLASHMEM
+void AppQuadrants::LoadPresetPart(PresetPart part, int slot) {
+  if (slot < 0 || slot >= QUAD_PRESET_COUNT) return;
+  const uint16_t preset_key = slot << 11;
+  uint64_t data = 0;
+  switch (part) {
+    case PRESET_ALL:
+      // CV and audio, in time with the clock like the preset list
+      QueuePresetLoad(slot + AUDIO_MAGIC_OFFSET * 2);
+      break;
+    case PRESET_CLOCK:
+      // partial loads keep the current preset number, so auto-save stays put
+      if (PhzConfig::getValue(preset_key | CLOCK_DATA_KEY, data))
+        ClockSetup_instance.OnDataReceive(data);
+      if (PhzConfig::getValue(preset_key | GLOBALS_KEY, data))
+        ClockSetup_instance.SetGlobals(data);
+      break;
+    case PRESET_APPLETS: {
+      if (!PhzConfig::getValue(preset_key | APPLET_METADATA_KEY, data) || !data) return;
+      for (size_t h = 0; h < APPLET_SLOTS; ++h) {
+        const int index = HS::get_applet_index_by_id(Unpack(data, PackLocation{h * 8, 8}));
+        PhzConfig::getValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
+        SetApplet(HEM_SIDE(h), index);
+        HS::get_applet(index, HEM_SIDE(h))->OnDataReceive(applet_data[h]);
+      }
+      break;
+    }
+    case PRESET_AUDIO:
+      audio_app.LoadPreset(slot);
+      break;
+    case PRESET_AUDIO_L:
+    case PRESET_AUDIO_R: // into this channel
+      audio_app.LoadChain(slot, part == PRESET_AUDIO_L ? LEFT_HEMISPHERE : RIGHT_HEMISPHERE);
+      break;
+    case PRESET_APPLET_A:
+    case PRESET_APPLET_B:
+    case PRESET_APPLET_X:
+    case PRESET_APPLET_Y: {
+      // into this position; may swap the applet there, like Paste
+      const int pos = LibraryPosition(part);
+      uint64_t id = 0, settings = 0, outputs = 0;
+      if (!PhzConfig::getValue(preset_key | LIBRARY_APPLET_KEY, id)) return;
+      PhzConfig::getValue(preset_key | LIBRARY_DATA_KEY, settings);
+      const bool has_outputs = PhzConfig::getValue(preset_key | LIBRARY_OUTPUTS_KEY, outputs);
+      const int index = HS::get_applet_index_by_id(id);
+      SetApplet(HEM_SIDE(pos), index);
+      active_applet[pos]->OnDataReceive(settings);
+      if (has_outputs) {
+        ForEachChannel(ch) {
+          const int c = ch + pos * 2;
+          const size_t o = ch * 32;
+          HS::frame.output_slew[c]  = Unpack(outputs, PackLocation{o + 0, 8});
+          HS::frame.output_atten[c] = Unpack(outputs, PackLocation{o + 8, 8});
+          HS::frame.clockoutskip[c] = Unpack(outputs, PackLocation{o + 16, 8});
+          HS::frame.clockinskip[c]  = Unpack(outputs, PackLocation{o + 24, 8});
+        }
+      }
+      break;
+    }
+    default: break;
+  }
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 //// O_C App Functions
