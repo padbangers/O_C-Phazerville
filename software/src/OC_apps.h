@@ -113,6 +113,9 @@ public:
 
   virtual void HandleMIDIMessage(const HS::MIDIMessage &) { }
 
+  // True while the Z menu is open: it takes all buttons.
+  static bool preset_menu_open();
+
   // --- Save/Load menu (long-press Z) ---
   // Parts of an app preset that can be saved or loaded on their own.
   enum PresetPart : uint8_t {
@@ -142,6 +145,40 @@ public:
   virtual void DrawPresetLine(PresetPart, int /*slot*/, int /*x*/, int /*y*/) const { }
   virtual bool SavePresetPart(PresetPart, int /*slot*/) { return false; }
   virtual void LoadPresetPart(PresetPart, int /*slot*/) { }
+
+  // Copy page: copy an applet (or audio stage) with its settings to another
+  // place. Items are numbered by the app; some may be skipped (not valid).
+  enum CopyKind : uint8_t { COPY_APPLETS, COPY_AUDIO, COPY_KIND_COUNT };
+  virtual uint8_t copy_kinds() const { return 0; } // bitmask of (1 << CopyKind)
+  virtual int copy_items(CopyKind) const { return 0; }
+  virtual bool copy_item_valid(CopyKind, int /*item*/) const { return true; }
+  virtual const char *copy_item_name(CopyKind, int /*item*/) const { return ""; } // max 3 chars
+  virtual bool copy_compatible(CopyKind, int /*from*/, int /*to*/) const { return true; }
+  // Draws the items into the panel (x 10-117, y 11-52); source < 0 = none picked yet.
+  virtual void DrawCopyPanel(CopyKind, int /*cursor*/, int /*source*/) const { }
+  // Options asked before copying, e.g. with or without routing; 0 = don't ask.
+  virtual int copy_options(CopyKind) const { return 0; }
+  virtual void DrawCopyOptions(CopyKind, int /*cursor*/) const { } // same panel
+  virtual bool CopyItem(CopyKind, int /*from*/, int /*to*/, int /*option*/) { return false; }
+
+  // Z menu: pages of the app it can open, listed under Device Configs.
+  enum AppPage : uint8_t {
+    PAGE_GENERAL, PAGE_INPUTS,
+    PAGE_CLOCK, PAGE_AUDIO, PAGE_OVERVIEW,
+    PAGE_QUANTIZERS, PAGE_MIDI_MAPS, PAGE_MIDI_ROUTING, PAGE_SHOW_HIDE,
+    APP_PAGE_COUNT
+  };
+  static_assert(APP_PAGE_COUNT <= 16, "app_pages() is a 16-bit mask");
+  virtual uint16_t app_pages() const { return 0; } // bitmask of (1 << AppPage)
+  virtual void OpenAppPage(AppPage) { }
+  // The page now showing, -1 = none. A tap on Z closes it (CloseAppPage) and
+  // goes back to the Z menu if it was opened from there; not on the Clock
+  // Setup, where Z stays start/stop.
+  virtual int open_app_page() const { return -1; }
+  virtual void CloseAppPage() { }
+  // Z in the App Menu: back to the Z menu if it was opened from there
+  static void BackFromAppMenu();
+  bool io_menu_available() const { return io_settings_allowed(); }
 
 private:
   const uint16_t id_;

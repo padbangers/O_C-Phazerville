@@ -40,14 +40,45 @@ namespace OC {
 static IOSettingsMenu io_settings_menu;
 
 // ---------------------------------------------------------------------------
-// Save/Load menu: long-press Z opens it, A = Load, B = Save.
+// Z menu: hold Z to see it. Turning the right encoder keeps it open after Z
+// is let go, pushing it opens the entry. The Z + button shortcuts stay.
+// Presets: A = Load, B = Save, X = Copy Settings.
 // The left encoder picks what (All, Clk/Globals, Applets, Audio,
 // Full Screen Apps), the right encoder picks the slot, B does it.
 // Z goes back one level.
 // ---------------------------------------------------------------------------
 namespace zmenu {
 
-enum Level : uint8_t { CLOSED, ROOT, LIST };
+// MAIN is shown while Z is held too (CLOSED), with the cursor on Apps.
+// ROOT is the preset menu.
+enum Level : uint8_t { CLOSED, MAIN, CONFIGS, ROOT, LIST, COPY };
+
+enum MainItem : uint8_t {
+  M_APPS, M_CONFIGS, M_PRESETS, M_IO, M_SCREENSAVER,
+  M_COUNT
+};
+static const char main_names[M_COUNT][17] PROGMEM = {
+  "App Switcher", "Device Configs",
+  "Presets", "App I/O", "Screensaver"
+};
+// the shortcut of an entry, shown behind it
+static const char main_keys[M_COUNT][4] PROGMEM = {
+  "Z+R", "", "Z+X", "Z+L", "Z+A"
+};
+static const char page_names[AppBase::APP_PAGE_COUNT][20] PROGMEM = {
+  "General Settings", "Input Mapping",
+  "Clock Setup", "Audio Setup", "Overview",
+  "Quantizers", "MIDI Maps", "MIDI Routing", "Show / Hide Applets"
+};
+static const char page_keys[AppBase::APP_PAGE_COUNT][4] PROGMEM = {
+  "", "B+Y", "A+B", "X+Y", "A+Y", "", "", "", ""
+};
+// device settings, listed after the app's pages in Device Configs
+enum SetupItem : uint8_t { S_ENCODER_ACCEL = 0x80, S_DEBUG, S_END };
+// the last entry of every list, not selectable: what Z does there
+// (Back, or in the main menu Exit / Clock Start)
+constexpr uint8_t ID_BACK = 0xFF;
+constexpr int MAX_LIST = (M_COUNT > AppBase::APP_PAGE_COUNT + 2 ? M_COUNT : AppBase::APP_PAGE_COUNT + 2) + 1;
 constexpr int FULL_SCREEN_APPS = AppBase::PRESET_PART_COUNT; // last mode
 constexpr int MODE_COUNT = FULL_SCREEN_APPS + 1;
 // in flash: Teensy 4 would copy const data into RAM1
@@ -64,11 +95,33 @@ static char into(int m) {
   return 0;
 }
 
+static const char copy_kind_names[AppBase::COPY_KIND_COUNT][8] PROGMEM = { "Applets", "Audio" };
+
 static Level level = CLOSED;
 static bool saving = false;
 static int8_t mode = 0;
 static int8_t cursor = 0;
+static int8_t copy_kind = 0;
+static int8_t copy_source = -1; // Copy page: the picked source, -1 = none yet
+static int8_t copy_option = -1; // Copy page: the option dialog's cursor, -1 = not shown
+static int8_t main_cursor = 0; // index into the shown entries
+static int8_t sub_cursor = 0;  // Device Configs
+static bool want_screensaver = false;
+// a page, App I/O or the App Menu opened from the menu: where Z goes back to
+static Level back_level = CLOSED;
+static int8_t back_cursor = 0;
 static char message[24];
+static uint32_t z_down_ms = 0; // when Z went down, for the hold screen
+constexpr uint32_t HOLD_SCREEN_DELAY_MS = 150; // a quick tap on Z (clock) shows nothing
+
+// Z held on its own: the hold screen with its shortcuts
+static bool z_hold_screen() {
+#ifdef VOR
+  return false; // the M button belongs to VBias there
+#endif
+  return level == CLOSED && ui.read_deliberate(CONTROL_BUTTON_Z)
+      && millis() - z_down_ms >= HOLD_SCREEN_DELAY_MS;
+}
 
 static bool available(const AppBase *app, int m) {
   if (m == FULL_SCREEN_APPS) return saving; // loads at power-on
@@ -86,6 +139,137 @@ static void step_mode(const AppBase *app, int dir) {
 }
 static bool is_open() { return level != CLOSED; }
 static void close() { level = CLOSED; }
+// remember the list before opening something from it, for Z: Back
+FLASHMEM __attribute__((noinline)) static void leave_menu() {
+  back_level = level;
+  back_cursor = main_cursor;
+  close();
+}
+FLASHMEM __attribute__((noinline)) static void back_to_menu() {
+  if (back_level == CLOSED) return;
+  level = back_level;
+  main_cursor = back_cursor;
+  back_level = CLOSED;
+}
+// a tap on Z closes the page now showing; not on the Clock Setup (start/stop)
+FLASHMEM __attribute__((noinline)) static bool z_closes_page(const AppBase *app) {
+  const int page = app->open_app_page();
+  return page >= 0 && page != AppBase::PAGE_CLOCK;
+}
+
+FLASHMEM __attribute__((noinline)) static bool has_page(const AppBase *app, int page) { return (app->app_pages() >> page) & 1u; }
+
+// The entries a list shows, as MainItem, AppPage or SetupItem; returns how many.
+FLASHMEM __attribute__((noinline)) static int list_items(const AppBase *app, Level lv, uint8_t *ids) {
+  int n = 0;
+  if (lv == CONFIGS) {
+    for (int p = AppBase::PAGE_GENERAL; p < AppBase::APP_PAGE_COUNT; ++p)
+      if (has_page(app, p)) ids[n++] = p;
+    for (int s = S_ENCODER_ACCEL; s < S_END; ++s) ids[n++] = s;
+  } else {
+    for (int m = 0; m < M_COUNT; ++m) {
+      bool shown = true;
+      switch (m) {
+        case M_IO: shown = app->io_menu_available(); break;
+        default: break;
+      }
+      if (shown) ids[n++] = m;
+    }
+  }
+  ids[n++] = ID_BACK;
+  return n;
+}
+static int8_t &list_cursor(Level lv) { return lv == MAIN || lv == CLOSED ? main_cursor : sub_cursor; }
+
+FLASHMEM __attribute__((noinline)) static void step_list(const AppBase *app, Level lv, int dir) {
+  uint8_t ids[MAX_LIST];
+  const int n = list_items(app, lv, ids);
+  int8_t &c = list_cursor(lv);
+  c = constrain(c + dir, 0, n - 2); // the last entry (Z) only tells what Z does
+}
+
+// Pushing the right encoder on an entry
+FLASHMEM __attribute__((noinline)) static void open_entry(AppBase *app) {
+  uint8_t ids[MAX_LIST];
+  const int n = list_items(app, level, ids);
+  const int8_t c = list_cursor(level);
+  if (c < 0 || c >= n) return;
+  const int id = ids[c];
+
+  if (id == ID_BACK) return; // no function, Z does it
+  if (level == CONFIGS) {
+    if (id < AppBase::APP_PAGE_COUNT) {
+      leave_menu();
+      app->OpenAppPage(AppBase::AppPage(id));
+    } else if (id == S_ENCODER_ACCEL) {
+      const bool enabled = !global_settings.encoders_enable_acceleration;
+      ui.encoders_enable_acceleration(enabled);
+      global_settings.encoders_enable_acceleration = enabled;
+    } else if (id == S_DEBUG) {
+      close();
+      ui.DebugStats();
+    }
+    return;
+  }
+  switch (id) {
+    case M_APPS: leave_menu(); ui.JumpToMenu(); break;
+    case M_CONFIGS: level = CONFIGS; sub_cursor = 0; break;
+    case M_PRESETS: level = ROOT; break;
+    case M_IO: leave_menu(); app->EditIOSettings(); break;
+    case M_SCREENSAVER: close(); want_screensaver = true; break;
+    default: break;
+  }
+}
+
+// Copy page: move the cursor to the next valid item in that direction
+FLASHMEM __attribute__((noinline)) static void step_copy_cursor(const AppBase *app, int from, int dir) {
+  const auto kind = AppBase::CopyKind(copy_kind);
+  for (int i = from + dir; i >= 0 && i < app->copy_items(kind); i += dir) {
+    if (app->copy_item_valid(kind, i)) { cursor = i; return; }
+  }
+}
+FLASHMEM __attribute__((noinline)) static void step_copy_kind(const AppBase *app, int dir) {
+  for (int k = copy_kind + dir; k >= 0 && k < AppBase::COPY_KIND_COUNT; k += dir) {
+    if ((app->copy_kinds() >> k) & 1) {
+      copy_kind = k;
+      cursor = 0;
+      if (!app->copy_item_valid(AppBase::CopyKind(k), 0)) step_copy_cursor(app, 0, 1);
+      return;
+    }
+  }
+}
+FLASHMEM __attribute__((noinline)) static void open_copy(const AppBase *app) {
+  if (!app->copy_kinds()) return;
+  copy_kind = -1;
+  copy_source = -1;
+  copy_option = -1;
+  step_copy_kind(app, 1);
+  level = COPY;
+}
+FLASHMEM __attribute__((noinline)) static void copy_execute(AppBase *app) {
+  const auto kind = AppBase::CopyKind(copy_kind);
+  if (copy_source < 0) { // pick the source, then the target
+    copy_source = cursor;
+    step_copy_cursor(app, cursor, 1);
+    if (cursor == copy_source) step_copy_cursor(app, cursor, -1);
+    return;
+  }
+  if (cursor == copy_source || !app->copy_compatible(kind, copy_source, cursor)) return;
+  if (copy_option < 0 && app->copy_options(kind) > 0) { // ask first
+    copy_option = 0;
+    return;
+  }
+  char from[4];
+  strncpy(from, app->copy_item_name(kind, copy_source), sizeof(from) - 1);
+  from[sizeof(from) - 1] = 0;
+  const bool done = app->CopyItem(kind, copy_source, cursor, copy_option < 0 ? 0 : copy_option);
+  close();
+  if (done) {
+    snprintf(message, sizeof(message), "Copied %s to %s!", from, app->copy_item_name(kind, cursor));
+    HS::PokePopup(HS::MESSAGE_POPUP, message);
+  }
+}
+
 
 FLASHMEM __attribute__((noinline)) static void open_list(const AppBase *app, bool save) {
   saving = save;
@@ -142,25 +326,74 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
   return false; // the M button belongs to VBias there
 #endif
   if (level == CLOSED) {
-    if (event.type == UI::EVENT_BUTTON_LONG_PRESS && event.control == CONTROL_BUTTON_Z) {
-      level = ROOT;
-      ui.SetButtonIgnoreMask(); // the release of Z must not toggle the clock
+    if (back_level != CLOSED && app->open_app_page() < 0)
+      back_level = CLOSED; // the page was closed some other way
+    if (event.control == CONTROL_BUTTON_Z && z_closes_page(app)
+        && (event.type == UI::EVENT_BUTTON_PRESS || event.type == UI::EVENT_BUTTON_LONG_RELEASE)) {
+      app->CloseAppPage(); // instead of the clock
+      back_to_menu();
+      return true;
+    }
+    if (event.type == UI::EVENT_BUTTON_DOWN) {
+      if (event.control == CONTROL_BUTTON_Z) {
+        z_down_ms = millis();
+        main_cursor = 0; // on Apps: Z + right encoder push opens the App Menu as before
+      } else if (event.control == CONTROL_BUTTON_X && ui.read_deliberate(CONTROL_BUTTON_Z)) {
+        level = ROOT;
+        ui.SetButtonIgnoreMask(); // the release of Z must not toggle the clock
+        return true;
+      }
+    } else if (event.type == UI::EVENT_ENCODER && event.control == CONTROL_ENCODER_R
+               && ui.read_deliberate(CONTROL_BUTTON_Z)) {
+      level = MAIN; // stays open from here
+      ui.SetButtonIgnoreMask();
+      step_list(app, MAIN, event.value > 0 ? 1 : -1);
       return true;
     }
     return false;
   }
 
-  const bool pressed = event.type == UI::EVENT_BUTTON_PRESS;
+  // a long hold ends in a long release instead of a press
+  const bool pressed = event.type == UI::EVENT_BUTTON_PRESS
+                    || event.type == UI::EVENT_BUTTON_LONG_RELEASE;
+  if (level == MAIN || level == CONFIGS) {
+    if (event.type == UI::EVENT_ENCODER && event.control == CONTROL_ENCODER_R)
+      step_list(app, level, event.value > 0 ? 1 : -1);
+    else if (pressed && event.control == CONTROL_BUTTON_R)
+      open_entry(app);
+    else if (pressed && event.control == CONTROL_BUTTON_Z)
+      level = level == MAIN ? CLOSED : MAIN;
+    return true;
+  }
+
   if (level == ROOT) {
     if (pressed) {
       switch (event.control) {
         case CONTROL_BUTTON_A: open_list(app, false); break;
         case CONTROL_BUTTON_B: open_list(app, true); break;
-        case CONTROL_BUTTON_Z: close(); break;
-        case CONTROL_BUTTON_L: close(); app->EditIOSettings(); break;
-        case CONTROL_BUTTON_R: close(); ui.JumpToMenu(); break;
-        default: break;
+        case CONTROL_BUTTON_X: open_copy(app); break;
+        case CONTROL_BUTTON_Z: level = MAIN; break;
+        default: break; // the encoder pushes do nothing here: only Z leaves
       }
+    }
+    return true;
+  }
+
+  if (level == COPY) {
+    if (event.type == UI::EVENT_ENCODER) {
+      const int dir = event.value > 0 ? 1 : -1;
+      if (event.control == CONTROL_ENCODER_L && copy_source < 0)
+        step_copy_kind(app, dir);
+      else if (event.control == CONTROL_ENCODER_R && copy_option >= 0)
+        copy_option = constrain(copy_option + dir, 0, app->copy_options(AppBase::CopyKind(copy_kind)) - 1);
+      else if (event.control == CONTROL_ENCODER_R)
+        step_copy_cursor(app, cursor, dir);
+    } else if (pressed && event.control == CONTROL_BUTTON_B) {
+      copy_execute(app);
+    } else if (pressed && event.control == CONTROL_BUTTON_Z) {
+      if (copy_option >= 0) copy_option = -1;
+      else if (copy_source >= 0) { cursor = copy_source; copy_source = -1; }
+      else level = ROOT;
     }
     return true;
   }
@@ -189,18 +422,95 @@ FLASHMEM __attribute__((noinline)) static void DrawModeHeader(const char *name) 
 
 FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
   graphics.clearRect(0, 0, 128, 64);
+
+  if (level == CLOSED || level == MAIN || level == CONFIGS) {
+    const Level lv = level == CLOSED ? MAIN : level;
+    gfxPrint(1, 1, lv == MAIN ? "Main Menu" : "Device Configs");
+    graphics.drawHLine(0, 9, 128);
+
+    // a plain list, the shortcut of an entry behind it in ();
+    // the last entry (what Z does) stays on the bottom line
+    constexpr int ROWS = 4;
+    uint8_t ids[MAX_LIST];
+    const int n = list_items(app, lv, ids);
+    const int scrolled = n - 1;
+    const int c = list_cursor(lv);
+    const int first = scrolled > ROWS ? constrain(c - 1, 0, scrolled - ROWS) : 0;
+    char line[24];
+    for (int r = 0; r <= ROWS; ++r) {
+      const bool bottom = r == ROWS;
+      if (!bottom && first + r >= scrolled) continue;
+      const int i = bottom ? n - 1 : first + r, id = ids[i];
+      const int y = bottom ? 54 : 11 + r * 10;
+      const char *name = "", *key = "";
+      if (id == ID_BACK) {
+        const bool clock_app = app->id() == TWOCCS("QS") || app->id() == TWOCCS("HS")
+                            || app->id() == TWOCCS("C8");
+        if (lv != MAIN || (level == CLOSED && z_closes_page(app))) name = "Z: Back";
+        else if (level == CLOSED && clock_app) // Z held: letting go toggles the clock
+          name = "Z: Clock Start / Stop";
+        else name = "Z: Exit";
+      } else if (lv == MAIN) {
+        name = main_names[id]; key = main_keys[id];
+      } else if (id < AppBase::APP_PAGE_COUNT) {
+        name = page_names[id]; key = page_keys[id];
+      } else if (id == S_ENCODER_ACCEL) {
+        name = global_settings.encoders_enable_acceleration ? "Enc Accel: On" : "Enc Accel: Off";
+      } else {
+        name = "Debug Info";
+      }
+      if (key[0]) snprintf(line, sizeof(line), "%s (%s)", name, key);
+      else snprintf(line, sizeof(line), "%s", name);
+      gfxPrint(bottom ? 1 : 2, y + 1, line); // 21 characters fill the line from x 1
+      if (i == c) graphics.invertRect(0, y, scrolled > ROWS ? 124 : 128, 10);
+    }
+    graphics.drawHLine(0, 52, 128);
+    if (scrolled > ROWS) {
+      graphics.drawVLine(126, 11, 40);
+      graphics.drawRect(125, 11 + first * 35 / (scrolled - ROWS), 3, 5);
+    }
+    return;
+  }
+
   graphics.drawFrame(9, 10, 110, 44);
 
   if (level == ROOT) {
-    gfxPrint(12, 1, "Z= ");
-    if (app->id() == TWOCCS("QS") || app->id() == TWOCCS("HS") || app->id() == TWOCCS("C8"))
-      gfxPrint("Clock");
-    else
-      gfxPrint("???");
-    gfxPrint(18, 15, "A  Load");
-    gfxPrint(18, 27, "B  Save");
-    gfxPrint(18, 39, "Z  Close");
-    gfxPrint(1, 56, "L:I/O Cfg  R:App Menu");
+    gfxPrint(1, 1, "Presets");
+    gfxPrint(92, 1, "Z:Back");
+    gfxPrint(18, 13, "A  Load");
+    gfxPrint(18, 23, "B  Save");
+    if (app->copy_kinds()) gfxPrint(18, 33, "X  Copy Settings");
+    return;
+  }
+
+  if (level == COPY) {
+    const auto kind = AppBase::CopyKind(copy_kind);
+    char line[24];
+    if (copy_source < 0) {
+      DrawModeHeader(copy_kind_names[copy_kind]);
+      snprintf(line, sizeof(line), "B:Copy %s", app->copy_item_name(kind, cursor));
+    } else if (copy_option >= 0) {
+      snprintf(line, sizeof(line), "Copy %s to %s:", app->copy_item_name(kind, copy_source),
+               app->copy_item_name(kind, cursor));
+      gfxPrint(1, 1, line);
+      gfxPrint(92, 1, "Z:Back");
+      app->DrawCopyOptions(kind, copy_option);
+      gfxPrint(1, 56, "B:Copy");
+      return;
+    } else {
+      snprintf(line, sizeof(line), "Copy %s to:", app->copy_item_name(kind, copy_source));
+      gfxPrint(1, 1, line);
+      if (cursor == copy_source)
+        snprintf(line, sizeof(line), "Pick a target");
+      else if (!app->copy_compatible(kind, copy_source, cursor))
+        snprintf(line, sizeof(line), "Not mono/stereo alike");
+      else
+        snprintf(line, sizeof(line), "B:Copy %s to %s", app->copy_item_name(kind, copy_source),
+                 app->copy_item_name(kind, cursor));
+    }
+    gfxPrint(92, 1, "Z:Back");
+    app->DrawCopyPanel(kind, cursor, copy_source);
+    gfxPrint(1, 56, line);
     return;
   }
 
@@ -266,6 +576,9 @@ FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
 
 } // namespace zmenu
 
+bool AppBase::preset_menu_open() { return zmenu::is_open(); }
+void AppBase::BackFromAppMenu() { zmenu::back_to_menu(); }
+
 void AppBase::InitDefaults()
 {
   io_settings_.InitDefaults();
@@ -288,7 +601,7 @@ size_t AppBase::Restore(util::StreamBufferReader &stream_buffer)
 
 void AppBase::Draw(UiMode ui_mode) const
 {
-  if (zmenu::is_open()) {
+  if (zmenu::is_open() || (!io_settings_menu.active() && zmenu::z_hold_screen())) {
     zmenu::Draw(this); // covers the whole screen: skip drawing the app below
   } else if (UI_MODE_MENU == ui_mode) {
     if (!io_settings_menu.active())
@@ -313,8 +626,13 @@ void AppBase::Draw(UiMode ui_mode) const
 UiMode AppBase::DispatchEvent(const UI::Event &event)
 {
   UiMode mode = UI_MODE_MENU;
-  if (!io_settings_menu.active() && zmenu::HandleEvent(this, event))
+  if (!io_settings_menu.active() && zmenu::HandleEvent(this, event)) {
+    if (zmenu::want_screensaver) {
+      zmenu::want_screensaver = false;
+      mode = UI_MODE_SCREENSAVER;
+    }
     return mode;
+  }
   if (!io_settings_menu.active()) {
     switch (event.type) {
       case UI::EVENT_ENCODER:
@@ -355,6 +673,8 @@ UiMode AppBase::DispatchEvent(const UI::Event &event)
     }
   } else {
     mode = io_settings_menu.DispatchEvent(event);
+    if (!io_settings_menu.active() && event.control == CONTROL_BUTTON_Z)
+      zmenu::back_to_menu(); // Z closes App I/O like any button: back to the menu
   }
   return mode;
 }

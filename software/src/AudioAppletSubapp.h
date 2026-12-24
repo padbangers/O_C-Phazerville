@@ -241,26 +241,36 @@ public:
     const int c = cursor[side];
     copy_src = c + side * Slots;
   }
-  void Paste(HEM_SIDE side) {
-    const int c = cursor[side];
-    const int copy_slot = copy_src % Slots;
-    if (copy_src >= 0 && copy_src < int(Slots * 2) && copy_src != int(c + Slots * side)) {
-      const bool s = IsStereo(c);
-      if (s == IsStereo(copy_slot)) {
-        array<uint64_t, APPLET_CONFIG_SIZE> data = {0};
-        if (s) {
-          ChangeStereoApplet(side, c, selected_stereo_applets[copy_slot]);
-          get_selected_stereo_applet(copy_slot).OnDataRequest(data);
-          get_selected_stereo_applet(c).OnDataReceive(data);
-        } else {
-          ChangeMonoApplet(side, c, selected_mono_applets[copy_src >= (int)Slots][copy_slot]);
-          get_selected_mono_applet(HEM_SIDE(copy_src >= (int)Slots), copy_slot).OnDataRequest(data);
-          get_selected_mono_applet(side, c).OnDataReceive(data);
-        }
-        HS::PokePopup(HS::MESSAGE_POPUP, "Applet Copied!");
-      }
+  // Copies the applet and its settings of one stage to another stage of the
+  // same kind (mono or stereo). Returns false if nothing was copied.
+  FLASHMEM bool CopyStage(HEM_SIDE from_side, size_t from, HEM_SIDE to_side, size_t to) {
+    if (from >= Slots || to >= Slots) return false;
+    const bool s = IsStereo(to);
+    if (s != IsStereo(from)) return false;
+    if (from == to && (s || from_side == to_side)) return false; // same stage
+    array<uint64_t, APPLET_CONFIG_SIZE> data = {0};
+    if (s) {
+      ChangeStereoApplet(to_side, to, selected_stereo_applets[from]);
+      get_selected_stereo_applet(from).OnDataRequest(data);
+      get_selected_stereo_applet(to).OnDataReceive(data);
+    } else {
+      ChangeMonoApplet(to_side, to, selected_mono_applets[from_side][from]);
+      get_selected_mono_applet(from_side, from).OnDataRequest(data);
+      get_selected_mono_applet(to_side, to).OnDataReceive(data);
     }
+    return true;
+  }
+  void Paste(HEM_SIDE side) {
+    if (copy_src >= 0 && copy_src < int(Slots * 2)
+        && CopyStage(HEM_SIDE(copy_src >= (int)Slots), copy_src % Slots, side, cursor[side]))
+      HS::PokePopup(HS::MESSAGE_POPUP, "Applet Copied!");
     copy_src = -1;
+  }
+  // for the Copy page of the Save/Load menu
+  bool StageIsStereo(size_t slot) { return IsStereo(slot); }
+  const char *StageName(HEM_SIDE side, size_t slot) {
+    return IsStereo(slot) ? stereo_applets.getName(selected_stereo_applets[slot])
+                          : mono_applets.getName(selected_mono_applets[side][slot]);
   }
   void Reset(HEM_SIDE side) {
     const int c = cursor[side];

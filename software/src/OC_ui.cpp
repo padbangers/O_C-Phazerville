@@ -184,8 +184,8 @@ UiMode Ui::DispatchEvents(const RuntimeSlot &appslot) {
     const bool z_hold = (event.mask & CONTROL_BUTTON_Z);
     const bool a_hold = (event.mask & CONTROL_BUTTON_A);
 
-    // --- Handle global hotkeys
-    if (UI::EVENT_BUTTON_DOWN == event.type) {
+    // --- Handle global hotkeys (not while the preset menu is open: only Z leaves it)
+    if (UI::EVENT_BUTTON_DOWN == event.type && !AppBase::preset_menu_open()) {
       // Hold Z or A and push right encoder for main menu
       if (CONTROL_BUTTON_R == event.control && (z_hold || a_hold)) {
         jump_to_menu_ = true;

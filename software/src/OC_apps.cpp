@@ -551,6 +551,7 @@ bool Ui::AppSettings(bool drawmenu) {
   static bool change_app = false;
   static bool save = false;
   static bool opened = false;
+  static bool back = false; // Z: leave without changing the app
 
   // --- state change: entering App Menu
   if (!opened) {
@@ -595,7 +596,7 @@ bool Ui::AppSettings(bool drawmenu) {
   }
 
   // UI - event handling
-  if (!change_app && idle_time() < APP_SELECTION_TIMEOUT_MS) {
+  if (!change_app && !back && idle_time() < APP_SELECTION_TIMEOUT_MS) {
     while (event_queue_.available()) {
       UI::Event event = event_queue_.PullEvent();
       if (IgnoreEvent(event))
@@ -615,6 +616,12 @@ bool Ui::AppSettings(bool drawmenu) {
         if (UI::EVENT_BUTTON_PRESS == event.type)
             ui.DebugStats();
         break;
+#ifndef VOR
+      case CONTROL_BUTTON_Z:
+        if (UI::EVENT_BUTTON_PRESS == event.type || UI::EVENT_BUTTON_LONG_RELEASE == event.type)
+            back = true;
+        break;
+#endif
       case CONTROL_BUTTON_UP:
 #ifdef VOR
         // VBias menu for units without Range button
@@ -668,6 +675,8 @@ bool Ui::AppSettings(bool drawmenu) {
   // Restore state
   app_switcher.current_app()->DispatchAppEvent(APP_EVENT_RESUME);
   CORE::app_isr_enabled = true;
+  if (back) AppBase::BackFromAppMenu(); // to the Z menu, if it was opened from there
+  back = false;
 
   opened = false;
   return false; // close menu

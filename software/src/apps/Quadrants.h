@@ -47,6 +47,22 @@ public:
     void DrawPresetInfo(PresetPart part, int slot, int x, int y, uint32_t page) const override;
     bool SavePresetPart(PresetPart part, int slot) override;
     void LoadPresetPart(PresetPart part, int slot) override;
+    // Copy page: applets A B X Y; audio stages as L1 R1 L2 R2 ..., a stereo
+    // stage is one item (St1) on the left
+    uint8_t copy_kinds() const override { return (1 << COPY_APPLETS) | (1 << COPY_AUDIO); }
+    int copy_items(CopyKind kind) const override;
+    bool copy_item_valid(CopyKind kind, int item) const override;
+    const char *copy_item_name(CopyKind kind, int item) const override;
+    bool copy_compatible(CopyKind kind, int from, int to) const override;
+    void DrawCopyPanel(CopyKind kind, int cursor, int source) const override;
+    int copy_options(CopyKind kind) const override { return kind == COPY_APPLETS ? 2 : 0; }
+    void DrawCopyOptions(CopyKind kind, int cursor) const override;
+    bool CopyItem(CopyKind kind, int from, int to, int option) override;
+    // Z menu: all pages
+    uint16_t app_pages() const override { return (1 << APP_PAGE_COUNT) - 1; }
+    void OpenAppPage(AppPage page) override;
+    int open_app_page() const override;
+    void CloseAppPage() override;
 
     FLASHMEM void Start() {
         audio_app.Init();
@@ -1800,6 +1816,153 @@ void AppQuadrants::DrawPresetLine(PresetPart part, int slot, int x, int y) const
   // lightning = the same applet as now at this position: loading keeps it, changes only its settings
   if (index == active_applet_index[pos]) gfxIcon(x, y, ZAP_ICON);
   gfxPrint(x + 10, y, HS::get_applet_name(index));
+}
+
+FLASHMEM
+int AppQuadrants::copy_items(CopyKind kind) const {
+  return kind == COPY_APPLETS ? int(APPLET_SLOTS) : int(audio_app.NumSlots() * 2);
+}
+FLASHMEM
+bool AppQuadrants::copy_item_valid(CopyKind kind, int item) const {
+  return kind == COPY_APPLETS || !(item & 1) || !audio_app.StageIsStereo(item / 2);
+}
+FLASHMEM
+bool AppQuadrants::copy_compatible(CopyKind kind, int from, int to) const {
+  return kind == COPY_APPLETS || audio_app.StageIsStereo(from / 2) == audio_app.StageIsStereo(to / 2);
+}
+
+// in flash: Teensy 4 would copy const data into RAM1
+static const char copy_positions[4][2] PROGMEM = { "A", "B", "X", "Y" };
+static const char copy_stages[10][3] PROGMEM = { "L1", "R1", "L2", "R2", "L3", "R3", "L4", "R4", "L5", "R5" };
+static const char copy_stereo_stages[5][4] PROGMEM = { "St1", "St2", "St3", "St4", "St5" };
+static_assert(sizeof(copy_stages) / sizeof(copy_stages[0]) == 2 * decltype(audio_app)::NumSlots(), "two items per audio stage");
+
+FLASHMEM
+const char *AppQuadrants::copy_item_name(CopyKind kind, int item) const {
+  if (kind == COPY_APPLETS) return copy_positions[constrain(item, 0, 3)];
+  item = constrain(item, 0, 9);
+  return audio_app.StageIsStereo(item / 2) ? copy_stereo_stages[item / 2] : copy_stages[item];
+}
+
+FLASHMEM
+void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
+  if (kind == COPY_APPLETS) {
+    // like the slot list: white letter column, the cursor's letter stays black.
+    // Picking the source: column on the left; picking the target: on the right.
+    const bool target = source >= 0;
+    for (int h = 0; h < int(APPLET_SLOTS); ++h) {
+      const int y = 12 + h * 10;
+      gfxPrint(target ? 105 : 14, y + 1, copy_item_name(kind, h));
+      gfxPrint(target ? 13 : 29, y + 1, HS::get_applet_name(active_applet_index[h]));
+      if (h != cursor) graphics.invertRect(target ? 101 : 10, y, 16, 10);
+      if (h == source) gfxFrame(target ? 10 : 27, y, 90, 10, true);
+    }
+    return;
+  }
+  // audio: 5 stages, L and R side by side; a stereo stage spans both
+  char name[17];
+  for (int s = 0; s < int(audio_app.NumSlots()); ++s) {
+    const int y = 12 + s * 8;
+    const bool stereo = audio_app.StageIsStereo(s);
+    for (int side = 0; side < (stereo ? 1 : 2); ++side) {
+      const int item = s * 2 + side;
+      const int x = stereo ? 10 : 10 + side * 54;
+      const int w = stereo ? 108 : 54;
+      strncpy(name, audio_app.StageName(HEM_SIDE(side), s), stereo ? 16 : 8);
+      name[stereo ? 16 : 8] = 0;
+      gfxPrint(x + (w - int(strlen(name)) * 6) / 2, y, name);
+      if (item == cursor) gfxInvert(x, y - 1, w, 9);
+      if (item == source) gfxFrame(x, y - 1, w, 9, true);
+    }
+    if (!stereo) gfxDottedLine(63, y - 1, 63, y + 7, 2); // between L and R
+  }
+}
+
+FLASHMEM
+void AppQuadrants::DrawCopyOptions(CopyKind kind, int cursor) const {
+  if (kind != COPY_APPLETS) return;
+  gfxPrint(13, 13, "Settings only");
+  gfxPrint(13, 23, "With routing");
+  graphics.invertRect(10, 12 + cursor * 10, 108, 10);
+  gfxPrint(13, 36, "Routing: inputs,");
+  gfxPrint(13, 44, "clock multiplier");
+}
+
+FLASHMEM
+bool AppQuadrants::CopyItem(CopyKind kind, int from, int to, int option) {
+  if (from == to) return false;
+  if (kind == COPY_APPLETS) {
+    if (from < 0 || from >= int(APPLET_SLOTS) || to < 0 || to >= int(APPLET_SLOTS)) return false;
+    const int clipboard = copy_src; // keep the applet Copy/Paste clipboard
+    copy_src = from;
+    AppletPaste(to); // the applet, its settings, slew, atten and skips
+    copy_src = clipboard;
+    if (option == 1) { // with routing: inputs and clock multiplier of both channels
+      ForEachChannel(ch) {
+        const int src = ch + from * 2, dest = ch + to * 2;
+        HS::trigmap[dest].Unpack(HS::trigmap[src].Pack());
+        HS::cvmap[dest].Unpack(HS::cvmap[src].Pack());
+        clock_m.SetMultiply(clock_m.GetMultiply(src), dest);
+      }
+    }
+    return true;
+  }
+  return audio_app.CopyStage(HEM_SIDE(from & 1), from / 2, HEM_SIDE(to & 1), to / 2);
+}
+
+FLASHMEM
+int AppQuadrants::open_app_page() const {
+  // The quantizer and MIDI learn popups take Z on its press (MIDI learn) and
+  // ignore its release, so their Z never gets here.
+  if (clock_overlay) return PAGE_CLOCK;
+  if (preset_cursor) return -1;
+  switch (config_page) {
+    case CONFIG_SETTINGS:    return PAGE_GENERAL;
+    case INPUT_SETTINGS:     return PAGE_INPUTS;
+    case QUANTIZER_SETTINGS: return PAGE_QUANTIZERS;
+    case MIDI_MAPS_PAGE:     return PAGE_MIDI_MAPS;
+    case MIDI_ROUTING_PAGE:  return PAGE_MIDI_ROUTING;
+    case SHOWHIDE_APPLETS:   return PAGE_SHOW_HIDE;
+    default: break;
+  }
+  if (view_state == AUDIO_SETUP) return PAGE_AUDIO;
+  if (view_state == OVERVIEW) return PAGE_OVERVIEW;
+  return -1;
+}
+
+FLASHMEM
+void AppQuadrants::CloseAppPage() {
+  OpenAppPage(APP_PAGE_COUNT); // leaves every layer
+  if (view_state == AUDIO_SETUP || view_state == OVERVIEW) view_state = APPLETS;
+}
+
+// Z menu: the same views the button combos open; A/B/X/Y leave them as before
+FLASHMEM
+void AppQuadrants::OpenAppPage(AppPage page) {
+  // leave whatever layer is open
+  clock_overlay = false;
+  preset_cursor = 0;
+  config_page = HIDE_CONFIG;
+  HS::q_edit = 0;
+  HS::midi_edit = 0;
+  HS::popup_tick = 0;
+  select_mode = -1;
+  isEditing = false;
+  ClearEditInputMap();
+
+  switch (page) {
+    case PAGE_CLOCK:    clock_overlay = true; return;
+    case PAGE_AUDIO:    view_state = AUDIO_SETUP; return;
+    case PAGE_OVERVIEW: view_state = OVERVIEW; return;
+    case PAGE_GENERAL:      config_cursor = TRIG_LENGTH; break;
+    case PAGE_INPUTS:       config_cursor = TRIGMAP1; break;
+    case PAGE_QUANTIZERS:   config_cursor = QUANT1; break;
+    case PAGE_MIDI_MAPS:    config_cursor = MIDIMAP1; break;
+    case PAGE_MIDI_ROUTING: config_cursor = MIDI_THRU_SERIAL; break;
+    case PAGE_SHOW_HIDE:    config_cursor = SHOWHIDELIST; break;
+    default: return;
+  }
+  SetConfigPageFromCursor();
 }
 
 FLASHMEM
