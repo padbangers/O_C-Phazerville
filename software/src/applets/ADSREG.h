@@ -227,6 +227,7 @@ public:
 
     void OnEncoderMove(int direction) {
         if (!EditMode()) {
+          if (TakeCursor(cursor, CURSOR_MAX)) return;
           cursor = constrain(cursor + direction, 0, CURSOR_MAX);
           return;
         }

@@ -79,6 +79,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(selected, 3)) return; // from MIDI Learn
         if (selected < 3) {
             dendrite_weight[selected] = constrain(dendrite_weight[selected] + direction, -9, 9);
         } else {

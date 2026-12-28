@@ -82,6 +82,7 @@ public:
   void drawCircle(coord_t center_x, coord_t center_y, coord_t r);
 
   void setScreen(size_t s);
+  size_t screen() const { return screen_; }
   void setPrintPos(coord_t x, coord_t y);
   void movePrintPos(coord_t dx, coord_t dy);
   coord_t getPrintPosX();

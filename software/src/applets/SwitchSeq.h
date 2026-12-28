@@ -107,6 +107,7 @@ public:
 
     void OnEncoderMove(int direction)
     {
+        if (TakeCursor(cursor, 1)) return; // from MIDI Learn
         mode[cursor] += direction;
         if (mode[cursor] < -3)
             mode[cursor] = -3;

@@ -1013,6 +1013,7 @@ public:
 
     void OnEncoderMove(int direction) {
         if (!EditMode()) {
+            if (TakeCursor(cursor, CURSOR_LAST)) return;
             int next = cursor + direction;
             if (next < 0) next = CURSOR_LAST;
             if (next > CURSOR_LAST) next = 0;

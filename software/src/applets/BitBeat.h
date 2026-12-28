@@ -137,6 +137,7 @@ public:
     }
     void OnEncoderMove(int direction) {
         if (!EditMode()) {
+            if (TakeCursor(cursor, CURSOR_LAST)) return;
             // Handle cursor navigation and page switching
             int new_cursor = cursor + direction;
             if (new_cursor > CURSOR_LAST) {

@@ -409,7 +409,7 @@ void ConnectGamepad(JoystickController &device) {
             break;
     }
 
-    f.GamepadState.Init();
+    f.GamepadState.Connect();
 }
 
 FLASHMEM

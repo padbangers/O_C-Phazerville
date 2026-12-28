@@ -943,6 +943,31 @@ struct GamepadFrame {
             mapping[i].output = 0;
         }
     }
+
+    // Still as Init() leaves it, for whichever controller: the inputs in order,
+    // first buttons as gates, then axes as CV, then unused ones.
+    bool IsDefault() const {
+        int stage = 0; // 0 = buttons, 1 = axes, 2 = unused
+        for (int i = 0; i < GAMEPAD_MAP_MAX; ++i) {
+            const auto &m = mapping[i];
+            const bool in_order = m.gamepad_input == i;
+            if (stage == 0 && !(in_order && m.function == GP_GATE)) stage = 1;
+            if (stage == 1 && !(in_order && m.function == GP_CV)) stage = 2;
+            if (stage == 2 && !(m.gamepad_input == 0 && m.function == GP_NOOP)) return false;
+        }
+        return true;
+    }
+    // A controller was plugged in: keep a mapping made by the user
+    void Connect() {
+        if (IsDefault()) Init();
+        else for (auto &m : mapping) m.output = 0;
+    }
+    int input_count() const { return gamepad->button_count + gamepad->axis_count; }
+    const char *input_name(int input) const {
+        if (input < gamepad->button_count) return gamepad->button_name[input];
+        if (input < input_count()) return gamepad->axis_name[input - gamepad->button_count];
+        return "--"; // this controller does not have it
+    }
 };
 #endif
 

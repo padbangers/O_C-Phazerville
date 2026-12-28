@@ -69,6 +69,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(cursor, 5)) return; // from MIDI Learn
         int ch = cursor > 2 ? 1 : 0;
         int this_cursor = cursor - (3 * ch);
 

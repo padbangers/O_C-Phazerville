@@ -9,6 +9,7 @@
 #include "../Audio/AudioMixer.h"
 #include "../Audio/AudioPassthrough.h"
 #include "../Audio/AudioVCA.h"
+#include "_about.h"
 
 // hacks to effectively rewrite part of the applet boilerplate,
 // making names and icons static
@@ -129,6 +130,11 @@ constexpr Registry stereo_applets = Registry<HemisphereAudioApplet, NUM_SLOTS
 #endif
   , DeclareFancyApplet<LooperApplet>
 >{};
+
+static_assert(AppletParams::has_all_names(mono_applets.getNames()) && AppletParams::has_all_names(stereo_applets.getNames()),
+  "every audio applet needs a line in AppletParams.h");
+static_assert(HS::all_have_audio_about(mono_applets.getNames()) && HS::all_have_audio_about(stereo_applets.getNames()),
+  "every audio applet needs a line in audio_applets/_about.h");
 
 static constexpr auto mono_appletIds = mono_applets.getIds();
 constexpr int MONO_POOL_SIZE = mono_appletIds.size();

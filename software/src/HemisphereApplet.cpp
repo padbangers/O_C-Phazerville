@@ -7,6 +7,34 @@ HS::IOFrame HS::frame;
 HS::ClockManager HS::clock_m;
 
 int HemisphereApplet::cursor_countdown[APPLET_CURSOR_COUNT];
+HemisphereApplet::CursorRequest *HemisphereApplet::cursor_request = nullptr;
+int32_t HemisphereApplet::data_base = -1;
+DMAMEM uint64_t HemisphereApplet::live_data[APPLET_SLOTS][LIVE_KEYS];
+uint32_t HemisphereApplet::live_has[APPLET_SLOTS] = {};
+bool HemisphereApplet::live[APPLET_SLOTS] = {};
+
+FLASHMEM bool HemisphereApplet::GetData(PhzConfig::KEY key, PhzConfig::VALUE &data) {
+  key &= 0xff;
+  if (data_base >= 0) return PhzConfig::getData(key | uint16_t(data_base), data);
+  if (hemisphere < APPLET_SLOTS && live[hemisphere]) {
+    if (key >= LIVE_KEYS || !((live_has[hemisphere] >> key) & 1)) return false;
+    data = live_data[hemisphere][key];
+    return true;
+  }
+  return PhzConfig::getData(key | (uint16_t(hemisphere & 0x7) << 8) | (uint16_t(preset_id) << 11), data);
+}
+FLASHMEM void HemisphereApplet::SetData(PhzConfig::KEY key, const PhzConfig::VALUE data) {
+  key &= 0xff;
+  if (data_base >= 0) {
+    PhzConfig::setData(key | uint16_t(data_base), data);
+  } else if (hemisphere < APPLET_SLOTS && live[hemisphere]) {
+    if (key >= LIVE_KEYS) return;
+    live_data[hemisphere][key] = data;
+    live_has[hemisphere] |= 1u << key;
+  } else {
+    PhzConfig::setData(key | (uint16_t(hemisphere & 0x7) << 8) | (uint16_t(preset_id) << 11), data);
+  }
+}
 static int16_t cursor_start_x;
 static int16_t cursor_start_y;
 const char* HemisphereApplet::help[HELP_LABEL_COUNT];
@@ -400,4 +428,35 @@ void HemisphereApplet::DrawSlider(uint8_t x, uint8_t y, uint8_t len, uint8_t val
     gfxDottedLine(x, y + 4, x + len, y + 4, p);
     gfxRect(x + w, y, 2, 8);
     if (EditMode() && is_cursor) gfxInvert(x-1, y, len+3, 8);
+}
+
+FLASHMEM void HemisphereApplet::TurnParameter(int n, int steps) {
+  if (!steps || IsEditingInputMap()) return;
+  bool &editing = enc_edit[hemisphere].isEditing;
+  const bool was_editing = editing;
+  const int dir = steps > 0 ? 1 : -1;
+
+  // Moves the cursor to a position; returns where it was before
+  CursorRequest request = {};
+  auto place_cursor = [&](int position) {
+    request = CursorRequest{ position, 0, 0, 0 };
+    editing = false;
+    cursor_request = &request;
+    OnEncoderMove(dir);
+    cursor_request = nullptr;
+    return request.previous;
+  };
+  const int before = place_cursor(n);
+  if (!request.calls) {
+    // no cursor: that was the first step already
+    while (steps -= dir) OnEncoderMove(dir);
+  } else {
+    // asking again tells if it stayed there: the applet may hide this position
+    if (n <= request.max && place_cursor(n) == n) {
+      editing = true;
+      for (; steps; steps -= dir) OnEncoderMove(dir);
+    }
+    place_cursor(before);
+  }
+  editing = was_editing;
 }

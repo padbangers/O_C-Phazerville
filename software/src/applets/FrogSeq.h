@@ -1191,7 +1191,7 @@ void FLASHMEM FrogSeq::OnEncoderMove(int direction) {
         return;
       }
 
-      if (direction > 0 && cursor == MAIN_CURSOR_LAST) {
+      if (!cursor_request && direction > 0 && cursor == MAIN_CURSOR_LAST) {
         page = NOTE_SEQ_PAGE;
         cursor = 0;
         CancelEdit();
@@ -1230,7 +1230,7 @@ return;
       }
 
       if (!EditMode()) {
-        if (direction < 0 && cursor == 0) {
+        if (!cursor_request && direction < 0 && cursor == 0) {
           page = MAIN_PAGE;
           cursor = FROG_SELECT;
           CancelEdit();

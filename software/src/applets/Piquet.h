@@ -879,6 +879,7 @@ void FLASHMEM Piquet::DrawFullScreen() {
 
 void FLASHMEM Piquet::OnEncoderMove(int direction) {
       if (!EditMode()) {
+        if (TakeCursor(cursor, CURSOR_COUNT - 1)) return;
         cursor = next_visible_cursor(cursor, direction, static_cast<EnvType>(channels[selected_channel].type));
         return;
       }

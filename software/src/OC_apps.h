@@ -120,13 +120,15 @@ public:
   // Parts of an app preset that can be saved or loaded on their own.
   enum PresetPart : uint8_t {
     PRESET_ALL,
-    PRESET_CLOCK,    // clock + globals
+    PRESET_CV,       // all but the audio
+    PRESET_CLOCK,    // clock + trigger length etc.
     PRESET_APPLETS,  // all applets
     // Libraries apart from the presets, one for applets and one for audio
     // chains: each part saves from its position or channel and loads into it.
     PRESET_APPLET_A, PRESET_APPLET_B, PRESET_APPLET_X, PRESET_APPLET_Y,
     PRESET_AUDIO,    // both audio channels, part of the presets
     PRESET_AUDIO_L, PRESET_AUDIO_R,
+    PRESET_MIDI_LEARN, // the list of MIDI Learn, part of PRESET_ALL
     PRESET_PART_COUNT
   };
   static_assert(PRESET_PART_COUNT <= 16, "preset_parts() is a 16-bit mask");
@@ -136,15 +138,59 @@ public:
   virtual uint16_t preset_parts() const { return 0; }
   virtual int current_preset() const { return -1; }
   virtual bool preset_part_filled(PresetPart, int /*slot*/) const { return false; }
-  // Draws what a slot holds into the panel at x,y (88 x 40 pixels).
+  // Draws what a slot holds into the panel at x,y (100 x 40 pixels).
   // page counts up about once per second, for contents that need more pages.
   virtual void DrawPresetInfo(PresetPart, int /*slot*/, int /*x*/, int /*y*/, uint32_t /*page*/) const { }
   // Parts where each slot holds one thing show it on the slot's own line
-  // (x,y of that line, 84 pixels wide) instead of in the panel.
+  // (x,y of that line, 100 pixels wide) instead of in the panel.
   virtual bool preset_part_one_line(PresetPart) const { return false; }
   virtual void DrawPresetLine(PresetPart, int /*slot*/, int /*x*/, int /*y*/) const { }
   virtual bool SavePresetPart(PresetPart, int /*slot*/) { return false; }
   virtual void LoadPresetPart(PresetPart, int /*slot*/) { }
+  // The applet (index in the registry) a library slot holds; -1 = none
+  virtual int library_applet(int /*slot*/) const { return -1; }
+  // Preview: draws an applet as it would be after loading it into position 0-3,
+  // without loading it: from a library slot with its settings, or new (slot -1).
+  // Returns 8 pages of 64 pixels, 128 bytes apart, and fills in its help texts;
+  // null = not possible.
+  virtual const uint8_t *RenderAppletPreview(int /*index*/, int /*position*/, int /*slot*/, char (* /*help*/)[22]) { return nullptr; }
+  virtual bool DeletePresetSlot(int /*slot*/) { return false; }
+  // Preset banks 0-99; -1 = the app has none
+  virtual int current_bank() const { return -1; }
+  virtual void SelectBank(int) { }
+  // Opens the Load list directly, for the app's own shortcut; Z closes it again.
+  void OpenLoadList(PresetPart, int slot);
+
+  // Jump Trig and MIDI Learn: the next or previous preset in use, and what is
+  // loaded of it. -1 = the app has no such choice.
+  enum JumpLoads : uint8_t { JUMP_CV, JUMP_AUDIO, JUMP_BOTH, JUMP_COUNT };
+  virtual int jump_loads() const { return -1; }
+  virtual void SetJumpLoads(int) { }
+  virtual void StepPreset(int /*dir*/) { }
+
+  // Applet Switcher: the applet (index in the registry) in slot 0-3 (A B X Y);
+  // -1 = the app has no such slots
+  virtual int applet_in_slot(int /*slot*/) const { return -1; }
+  virtual void SetSlotApplet(int /*slot*/, int /*index*/) { }
+  // Opens it from the app with its slot already picked, scrolled by some steps
+  void OpenAppletSwitcher(int slot, int steps = 0);
+
+  // Audio Switcher: the audio applets for mono or stereo stages by index,
+  // nullptr after the last one
+  virtual const char *audio_applet_name(bool /*stereo*/, int /*index*/) const { return nullptr; }
+  // The one in a stage, L1 R1 L2 R2 ... = 0 1 2 3 ..., and if that is stereo
+  virtual int audio_applet_in_stage(int /*stage*/, bool & /*stereo*/) const { return -1; }
+  // Loads it, if it is another one, and shows its settings
+  virtual void SetAudioStage(int /*stage*/, int /*index*/) { }
+  void OpenAudioSwitcher(int stage);
+
+  // MIDI Learn: turns parameter n (counted by the cursor) of the applet in
+  // position 0-3, or of the audio stage L1 R1 L2 R2 ... = 0 1 2 3 ...
+  virtual void TurnAppletParameter(int /*position*/, int /*n*/, int /*steps*/) { }
+  virtual void TurnAudioParameter(int /*stage*/, int /*n*/, int /*steps*/) { }
+  // Their names, as in AppletParams.h: positions 0-3, then the audio stages.
+  // nullptr = unknown
+  virtual const char *parameter_names(int /*place*/) const { return nullptr; }
 
   // Copy page: copy an applet (or audio stage) with its settings to another
   // place. Items are numbered by the app; some may be skipped (not valid).
@@ -154,7 +200,7 @@ public:
   virtual bool copy_item_valid(CopyKind, int /*item*/) const { return true; }
   virtual const char *copy_item_name(CopyKind, int /*item*/) const { return ""; } // max 3 chars
   virtual bool copy_compatible(CopyKind, int /*from*/, int /*to*/) const { return true; }
-  // Draws the items into the panel (x 10-117, y 11-52); source < 0 = none picked yet.
+  // Draws the items into the panel (x 0-127, y 11-51); source < 0 = none picked yet.
   virtual void DrawCopyPanel(CopyKind, int /*cursor*/, int /*source*/) const { }
   // Options asked before copying, e.g. with or without routing; 0 = don't ask.
   virtual int copy_options(CopyKind) const { return 0; }

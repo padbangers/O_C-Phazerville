@@ -114,6 +114,7 @@ public:
 
     void OnEncoderMove(int direction) {
         if (!EditMode()) {
+            if (TakeCursor(cursor, 1)) return;
             cursor = (cursor + direction) % 2;
             ResetCursor();
             return;

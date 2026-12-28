@@ -29,8 +29,30 @@
 #include "OC_calibration.h"
 #include "VBiasManager.h"
 #include "OC_ui.h"
+#include "OC_backup.h"
+#include "OC_midi_learn.h"
 #include "OC_strings.h"
 #include "icons.h"
+
+#ifndef NO_HEMISPHERE
+namespace HS { // applets/_config.h
+  int get_applet_count();
+  bool applet_is_hidden(const int& index);
+  uint16_t get_applet_categories(const int index);
+  int get_category_count();
+  const char * get_category_name(const int category);
+  int get_applet_by_name(const int position);
+  bool get_applet_help(const int index, const int slot, char (*text)[22]);
+  void get_applet_about(const int index, char (*lines)[22]);
+  const char * get_applet_name(const int index);
+  const uint8_t * get_applet_icon(const int index);
+}
+#endif
+
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#define ENABLE_AUDIO_SWITCHER // the Audio Rack is in Quadrants
+#include "audio_applets/_about.h"
+#endif
 
 namespace OC {
 
@@ -43,28 +65,35 @@ static IOSettingsMenu io_settings_menu;
 // Z menu: hold Z to see it. Turning the right encoder keeps it open after Z
 // is let go, pushing it opens the entry. The Z + button shortcuts stay.
 // Presets: A = Load, B = Save, X = Copy Settings.
-// The left encoder picks what (All, Clk/Globals, Applets, Audio,
-// Full Screen Apps), the right encoder picks the slot, B does it.
-// Z goes back one level.
+// The left encoder picks what (Full Setup, Clock, Applets, Audio, Full
+// Screen), the right encoder picks the slot, B does it.
+//
+// All pages look the same: title, line, content, line, and on the bottom line
+// what Z does. If B does something, it is at the top right.
 // ---------------------------------------------------------------------------
 namespace zmenu {
 
 // MAIN is shown while Z is held too (CLOSED), with the cursor on Apps.
-// ROOT is the preset menu.
-enum Level : uint8_t { CLOSED, MAIN, CONFIGS, ROOT, LIST, COPY };
+// ROOT is the preset menu, STORAGE picks where to back up to, JOB does it.
+enum Level : uint8_t { CLOSED, MAIN, CONFIGS, ROOT, LIST, PREVIEW, COPY, BANK, DELETE, STORAGE, JOB, GAMEPAD, MIDI_LIST, MIDI_EDIT, APPLETS, AUDIO };
 
 enum MainItem : uint8_t {
-  M_APPS, M_CONFIGS, M_PRESETS, M_IO, M_SCREENSAVER,
+  M_APPS, M_APPLETS, M_AUDIO, M_LOAD, M_SAVE, M_CONFIGS, M_PRESETS, M_IO, M_SCREENSAVER, M_BACKUP, M_RESTORE,
   M_COUNT
 };
 static const char main_names[M_COUNT][17] PROGMEM = {
-  "App Switcher", "Device Configs",
-  "Presets", "App I/O", "Screensaver"
+  "App Switcher", "Applet Switcher", "Audio Rack", "Load Preset", "Save Preset", "Device Configs",
+  "Presets", "App I/O", "Screensaver", "Backup", "Restore"
 };
 // the shortcut of an entry, shown behind it
 static const char main_keys[M_COUNT][4] PROGMEM = {
-  "Z+R", "", "Z+X", "Z+L", "Z+A"
+  "Z+R", "", "X+Y", "", "", "", "Z+X", "Z+L", "Z+A", "", ""
 };
+enum PresetItem : uint8_t { P_LOAD, P_SAVE, P_COPY, P_BANK, P_DELETE, P_COUNT };
+static const char preset_names[P_COUNT][14] PROGMEM = { "Load", "Save", "Copy Settings", "Bank", "Delete" };
+static const char preset_keys[P_COUNT][2] PROGMEM = { "A", "B", "X", "", "" };
+enum StorageItem : uint8_t { ST_INTERNAL, ST_EXTERNAL, ST_COUNT };
+static const char storage_names[ST_COUNT][17] PROGMEM = { "Internal", "External (USB-C)" };
 static const char page_names[AppBase::APP_PAGE_COUNT][20] PROGMEM = {
   "General Settings", "Input Mapping",
   "Clock Setup", "Audio Setup", "Overview",
@@ -74,22 +103,35 @@ static const char page_keys[AppBase::APP_PAGE_COUNT][4] PROGMEM = {
   "", "B+Y", "A+B", "X+Y", "A+Y", "", "", "", ""
 };
 // device settings, listed after the app's pages in Device Configs
-enum SetupItem : uint8_t { S_ENCODER_ACCEL = 0x80, S_DEBUG, S_END };
+enum SetupItem : uint8_t {
+  S_FIRST = 0x80,
+#ifdef USB_GAMEPAD
+  S_GAMEPAD = S_FIRST,
+  S_MIDI_LEARN,
+#else
+  S_MIDI_LEARN = S_FIRST,
+#endif
+  S_JUMP_LOADS,
+  S_ENCODER_ACCEL,
+  S_DEBUG, S_END
+};
 // the last entry of every list, not selectable: what Z does there
 // (Back, or in the main menu Exit / Clock Start)
 constexpr uint8_t ID_BACK = 0xFF;
-constexpr int MAX_LIST = (M_COUNT > AppBase::APP_PAGE_COUNT + 2 ? M_COUNT : AppBase::APP_PAGE_COUNT + 2) + 1;
+constexpr int CONFIG_COUNT = AppBase::APP_PAGE_COUNT + (S_END - S_FIRST);
+constexpr int MAX_LIST = (M_COUNT > CONFIG_COUNT ? M_COUNT : CONFIG_COUNT) + 1;
 constexpr int FULL_SCREEN_APPS = AppBase::PRESET_PART_COUNT; // last mode
 constexpr int MODE_COUNT = FULL_SCREEN_APPS + 1;
 // in flash: Teensy 4 would copy const data into RAM1
-static const char mode_names[MODE_COUNT][17] PROGMEM = {
-  "All", "Clk/Globals", "Applets",
+// B:Load fits beside at most 12 characters
+static const char mode_names[MODE_COUNT][13] PROGMEM = {
+  "Full Setup", "CV Setup", "Clock", "Applets",
   "Applet A", "Applet B", "Applet X", "Applet Y",
-  "Audio St", "Audio L", "Audio R", "Full Screen Apps"
+  "Audio St", "Audio L", "Audio R", "MIDI Learn", "App Settings"
 };
 // the position or channel a library part saves from and loads into
 static char into(int m) {
-  if (m >= AppBase::PRESET_APPLET_A && m <= AppBase::PRESET_APPLET_Y) return "ABXY"[m - AppBase::PRESET_APPLET_A];
+  if (m >= AppBase::PRESET_APPLET_A && m <= AppBase::PRESET_APPLET_Y) return FL("ABXY")[m - AppBase::PRESET_APPLET_A];
   if (m == AppBase::PRESET_AUDIO_L) return 'L';
   if (m == AppBase::PRESET_AUDIO_R) return 'R';
   return 0;
@@ -106,6 +148,31 @@ static int8_t copy_source = -1; // Copy page: the picked source, -1 = none yet
 static int8_t copy_option = -1; // Copy page: the option dialog's cursor, -1 = not shown
 static int8_t main_cursor = 0; // index into the shown entries
 static int8_t sub_cursor = 0;  // Device Configs
+static int8_t root_cursor = 0; // Presets
+static int8_t storage_cursor = 0; // Backup, Restore
+static bool restoring = false; // STORAGE and JOB: Restore instead of Backup
+static int internal_files = 0; // in the internal backup, read when the page opens
+static int8_t bank_cursor = 0;
+static bool confirm = false;   // DELETE, APPLETS, AUDIO: asking
+static bool direct = false;    // LIST or APPLETS was opened by the app's shortcut: Z closes it
+static Level list_back = CLOSED; // LIST: where Z goes back to, unless direct
+#ifdef USB_GAMEPAD
+#include "OC_gamepad_page.h"
+#endif
+static void DrawFrame(const char *b, const char *z, const char *hint = nullptr);
+static void DrawScrollbar(int first, int hidden);
+static void DrawModeHeader(const char *name);
+static void print_right(int y, const char *text);
+#ifdef ENABLE_MIDI_LEARN
+#include "OC_midi_learn_page.h"
+#endif
+#ifndef NO_HEMISPHERE
+#include "OC_info_page.h"
+#include "OC_applet_page.h"
+#endif
+#ifdef ENABLE_AUDIO_SWITCHER
+#include "OC_audio_page.h"
+#endif
 static bool want_screensaver = false;
 // a page, App I/O or the App Menu opened from the menu: where Z goes back to
 static Level back_level = CLOSED;
@@ -139,6 +206,15 @@ static void step_mode(const AppBase *app, int dir) {
 }
 static bool is_open() { return level != CLOSED; }
 static void close() { level = CLOSED; }
+FLASHMEM __attribute__((noinline)) static bool can_preview(const AppBase *app) {
+  const auto part = AppBase::PresetPart(mode);
+  return level == LIST && !saving && mode >= 0 && mode < FULL_SCREEN_APPS
+      && app->preset_part_one_line(part) && app->preset_part_filled(part, cursor);
+}
+// something of the whole preset is saved there
+FLASHMEM __attribute__((noinline)) static bool slot_used(const AppBase *app, int slot) {
+  return app->preset_part_filled(AppBase::PRESET_ALL, slot) || app->preset_part_filled(AppBase::PRESET_AUDIO, slot);
+}
 // remember the list before opening something from it, for Z: Back
 FLASHMEM __attribute__((noinline)) static void leave_menu() {
   back_level = level;
@@ -159,18 +235,41 @@ FLASHMEM __attribute__((noinline)) static bool z_closes_page(const AppBase *app)
 
 FLASHMEM __attribute__((noinline)) static bool has_page(const AppBase *app, int page) { return (app->app_pages() >> page) & 1u; }
 
-// The entries a list shows, as MainItem, AppPage or SetupItem; returns how many.
+// The entries a list shows, as MainItem, AppPage, SetupItem etc.; returns how many.
 FLASHMEM __attribute__((noinline)) static int list_items(const AppBase *app, Level lv, uint8_t *ids) {
   int n = 0;
   if (lv == CONFIGS) {
-    for (int p = AppBase::PAGE_GENERAL; p < AppBase::APP_PAGE_COUNT; ++p)
+    for (int p = AppBase::PAGE_GENERAL; p < AppBase::APP_PAGE_COUNT; ++p) {
       if (has_page(app, p)) ids[n++] = p;
-    for (int s = S_ENCODER_ACCEL; s < S_END; ++s) ids[n++] = s;
+      if (p != AppBase::PAGE_MIDI_ROUTING) continue;
+      // together with the MIDI pages
+#ifdef ENABLE_MIDI_LEARN
+      ids[n++] = S_MIDI_LEARN;
+#endif
+#ifdef USB_GAMEPAD
+      ids[n++] = S_GAMEPAD;
+#endif
+    }
+    for (int s = S_JUMP_LOADS; s < S_END; ++s) {
+      if (s == S_JUMP_LOADS && app->jump_loads() < 0) continue;
+      ids[n++] = s;
+    }
+  } else if (lv == ROOT) {
+    for (int p = 0; p < P_COUNT; ++p) {
+      if (p == P_COPY && !app->copy_kinds()) continue;
+      if ((p == P_BANK || p == P_DELETE) && app->current_bank() < 0) continue;
+      ids[n++] = p;
+    }
+  } else if (lv == STORAGE) {
+    for (int i = 0; i < ST_COUNT; ++i) ids[n++] = i;
   } else {
     for (int m = 0; m < M_COUNT; ++m) {
       bool shown = true;
       switch (m) {
         case M_IO: shown = app->io_menu_available(); break;
+        case M_LOAD: shown = app->preset_parts(); break;
+        case M_AUDIO: shown = has_page(app, AppBase::PAGE_AUDIO); break;
+        case M_APPLETS: shown = app->applet_in_slot(0) >= 0; break;
         default: break;
       }
       if (shown) ids[n++] = m;
@@ -179,13 +278,36 @@ FLASHMEM __attribute__((noinline)) static int list_items(const AppBase *app, Lev
   ids[n++] = ID_BACK;
   return n;
 }
-static int8_t &list_cursor(Level lv) { return lv == MAIN || lv == CLOSED ? main_cursor : sub_cursor; }
+static int8_t &list_cursor(Level lv) {
+  switch (lv) {
+    case CONFIGS: return sub_cursor;
+    case ROOT:    return root_cursor;
+    case STORAGE: return storage_cursor;
+    default:      return main_cursor;
+  }
+}
+static bool is_list(Level lv) { return lv == MAIN || lv == CONFIGS || lv == ROOT || lv == STORAGE; }
+static void open_presets() { level = ROOT; root_cursor = 0; }
 
 FLASHMEM __attribute__((noinline)) static void step_list(const AppBase *app, Level lv, int dir) {
   uint8_t ids[MAX_LIST];
   const int n = list_items(app, lv, ids);
   int8_t &c = list_cursor(lv);
   c = constrain(c + dir, 0, n - 2); // the last entry (Z) only tells what Z does
+}
+
+static void open_list(const AppBase *app, bool save);
+static void open_copy(const AppBase *app);
+
+FLASHMEM __attribute__((noinline)) static void open_preset_item(const AppBase *app, int item) {
+  switch (item) {
+    case P_LOAD: open_list(app, false); break;
+    case P_SAVE: open_list(app, true); break;
+    case P_COPY: open_copy(app); break;
+    case P_BANK: bank_cursor = app->current_bank(); level = BANK; break;
+    case P_DELETE: open_list(app, false); confirm = false; level = DELETE; break;
+    default: break;
+  }
 }
 
 // Pushing the right encoder on an entry
@@ -197,6 +319,13 @@ FLASHMEM __attribute__((noinline)) static void open_entry(AppBase *app) {
   const int id = ids[c];
 
   if (id == ID_BACK) return; // no function, Z does it
+  if (level == ROOT) { open_preset_item(app, id); return; }
+  if (level == STORAGE) {
+    level = JOB;
+    if (id == ST_EXTERNAL) Backup::StartUsb(restoring); // the page on the computer does the rest
+    else internal_files = Backup::InternalFiles();
+    return;
+  }
   if (level == CONFIGS) {
     if (id < AppBase::APP_PAGE_COUNT) {
       leave_menu();
@@ -205,6 +334,17 @@ FLASHMEM __attribute__((noinline)) static void open_entry(AppBase *app) {
       const bool enabled = !global_settings.encoders_enable_acceleration;
       ui.encoders_enable_acceleration(enabled);
       global_settings.encoders_enable_acceleration = enabled;
+#ifdef USB_GAMEPAD
+    } else if (id == S_GAMEPAD) {
+      gamepad::learning = false;
+      level = GAMEPAD;
+#endif
+#ifdef ENABLE_MIDI_LEARN
+    } else if (id == S_MIDI_LEARN) {
+      level = MIDI_LIST;
+#endif
+    } else if (id == S_JUMP_LOADS) {
+      app->SetJumpLoads((app->jump_loads() + 1) % AppBase::JUMP_COUNT); // saved with the next preset
     } else if (id == S_DEBUG) {
       close();
       ui.DebugStats();
@@ -213,10 +353,18 @@ FLASHMEM __attribute__((noinline)) static void open_entry(AppBase *app) {
   }
   switch (id) {
     case M_APPS: leave_menu(); ui.JumpToMenu(); break;
+#ifndef NO_HEMISPHERE
+    case M_APPLETS: applets::Open(app, 0); direct = false; level = APPLETS; break;
+#endif
+    case M_AUDIO: leave_menu(); app->OpenAppPage(AppBase::PAGE_AUDIO); break;
     case M_CONFIGS: level = CONFIGS; sub_cursor = 0; break;
-    case M_PRESETS: level = ROOT; break;
+    case M_PRESETS: open_presets(); break;
+    case M_LOAD:
+    case M_SAVE: open_list(app, id == M_SAVE); list_back = MAIN; break;
     case M_IO: leave_menu(); app->EditIOSettings(); break;
     case M_SCREENSAVER: close(); want_screensaver = true; break;
+    case M_BACKUP:
+    case M_RESTORE: restoring = id == M_RESTORE; storage_cursor = 0; level = STORAGE; break;
     default: break;
   }
 }
@@ -265,7 +413,7 @@ FLASHMEM __attribute__((noinline)) static void copy_execute(AppBase *app) {
   const bool done = app->CopyItem(kind, copy_source, cursor, copy_option < 0 ? 0 : copy_option);
   close();
   if (done) {
-    snprintf(message, sizeof(message), "Copied %s to %s!", from, app->copy_item_name(kind, cursor));
+    snprintf(message, sizeof(message), FL("Copied %s to %s!"), from, app->copy_item_name(kind, cursor));
     HS::PokePopup(HS::MESSAGE_POPUP, message);
   }
 }
@@ -276,6 +424,8 @@ FLASHMEM __attribute__((noinline)) static void open_list(const AppBase *app, boo
   mode = first_mode(app);
   const int current = app->current_preset();
   cursor = (current >= 0 && current < AppBase::kPresetSlots) ? current : 0;
+  direct = false;
+  list_back = ROOT;
   level = LIST;
 }
 
@@ -295,7 +445,7 @@ FLASHMEM __attribute__((noinline)) static void save_full_screen_apps(AppBase *ap
   for (int c = 0; c < 120; c += 6) { draw_save_message(c); delay(10); }
   CORE::app_isr_enabled = true;
   app->DispatchAppEvent(APP_EVENT_RESUME);
-  HS::PokePopup(HS::MESSAGE_POPUP, "Saved!");
+  HS::PokePopup(HS::MESSAGE_POPUP, FL("Saved!"));
 }
 
 FLASHMEM __attribute__((noinline)) static void execute(AppBase *app) {
@@ -305,17 +455,17 @@ FLASHMEM __attribute__((noinline)) static void execute(AppBase *app) {
   const char letter = Strings::capital_letters[cursor][0];
   if (saving) {
     close();
-    if (app->SavePresetPart(part, cursor)) popup("Saved to %c!", letter);
-    else HS::PokePopup(HS::MESSAGE_POPUP, "Save failed!");
+    if (app->SavePresetPart(part, cursor)) popup(FL("Saved to %c!"), letter);
+    else HS::PokePopup(HS::MESSAGE_POPUP, FL("Save failed!"));
   } else {
     if (!app->preset_part_filled(part, cursor)) return; // nothing to load
     close();
     app->LoadPresetPart(part, cursor);
     if (into(mode)) {
-      snprintf(message, sizeof(message), "Loaded %c into %c!", letter, into(mode));
+      snprintf(message, sizeof(message), FL("Loaded %c into %c!"), letter, into(mode));
       HS::PokePopup(HS::MESSAGE_POPUP, message);
     } else {
-      popup("Loaded %c!", letter);
+      popup(FL("Loaded %c!"), letter);
     }
   }
 }
@@ -339,7 +489,7 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
         z_down_ms = millis();
         main_cursor = 0; // on Apps: Z + right encoder push opens the App Menu as before
       } else if (event.control == CONTROL_BUTTON_X && ui.read_deliberate(CONTROL_BUTTON_Z)) {
-        level = ROOT;
+        open_presets();
         ui.SetButtonIgnoreMask(); // the release of Z must not toggle the clock
         return true;
       }
@@ -356,25 +506,169 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
   // a long hold ends in a long release instead of a press
   const bool pressed = event.type == UI::EVENT_BUTTON_PRESS
                     || event.type == UI::EVENT_BUTTON_LONG_RELEASE;
-  if (level == MAIN || level == CONFIGS) {
-    if (event.type == UI::EVENT_ENCODER && event.control == CONTROL_ENCODER_R)
-      step_list(app, level, event.value > 0 ? 1 : -1);
-    else if (pressed && event.control == CONTROL_BUTTON_R)
-      open_entry(app);
-    else if (pressed && event.control == CONTROL_BUTTON_Z)
-      level = level == MAIN ? CLOSED : MAIN;
+  const bool z_pressed = pressed && event.control == CONTROL_BUTTON_Z;
+  const bool b_pressed = pressed && event.control == CONTROL_BUTTON_B;
+  const int turned = event.type == UI::EVENT_ENCODER && event.control == CONTROL_ENCODER_R ? event.value : 0;
+
+  if (is_list(level)) {
+    if (turned) step_list(app, level, turned > 0 ? 1 : -1);
+    else if (pressed && event.control == CONTROL_BUTTON_R) open_entry(app);
+    else if (z_pressed) level = level == MAIN ? CLOSED : MAIN;
+    else if (level == ROOT && pressed) { // the shortcuts
+      if (event.control == CONTROL_BUTTON_A) open_preset_item(app, P_LOAD);
+      else if (event.control == CONTROL_BUTTON_B) open_preset_item(app, P_SAVE);
+      else if (event.control == CONTROL_BUTTON_X) open_preset_item(app, P_COPY);
+    }
     return true;
   }
 
-  if (level == ROOT) {
-    if (pressed) {
-      switch (event.control) {
-        case CONTROL_BUTTON_A: open_list(app, false); break;
-        case CONTROL_BUTTON_B: open_list(app, true); break;
-        case CONTROL_BUTTON_X: open_copy(app); break;
-        case CONTROL_BUTTON_Z: level = MAIN; break;
-        default: break; // the encoder pushes do nothing here: only Z leaves
+#ifndef NO_HEMISPHERE
+  if (level == PREVIEW) {
+    if (b_pressed) execute(app);
+    else if (z_pressed) level = LIST;
+    else if (pressed && event.control == CONTROL_BUTTON_Y) info::Turn();
+    return true;
+  }
+#endif
+
+  if (level == BANK) {
+    if (turned) bank_cursor = constrain(bank_cursor + turned, 0, 99);
+    else if (z_pressed) level = ROOT;
+    else if (b_pressed) {
+      app->SelectBank(bank_cursor);
+      snprintf(message, sizeof(message), FL("Bank %d"), bank_cursor);
+      HS::PokePopup(HS::MESSAGE_POPUP, message);
+      level = ROOT;
+    }
+    return true;
+  }
+
+  if (level == DELETE) {
+    if (turned && !confirm) cursor = constrain(cursor + turned, 0, AppBase::kPresetSlots - 1);
+    else if (z_pressed) {
+      if (confirm) confirm = false;
+      else level = ROOT;
+    } else if (b_pressed && slot_used(app, cursor)) {
+      if (confirm) {
+        if (app->DeletePresetSlot(cursor)) popup(FL("Deleted %c!"), Strings::capital_letters[cursor][0]);
+        else HS::PokePopup(HS::MESSAGE_POPUP, FL("Delete failed!"));
       }
+      confirm = !confirm;
+    }
+    return true;
+  }
+
+#ifdef USB_GAMEPAD
+  if (level == GAMEPAD) {
+    if (event.type == UI::EVENT_ENCODER) gamepad::Turn(event.control == CONTROL_ENCODER_L, event.value);
+    else if (b_pressed) gamepad::ToggleLearn();
+    else if (z_pressed) {
+      if (gamepad::learning) gamepad::learning = false;
+      else level = CONFIGS;
+    }
+    return true;
+  }
+#endif
+
+#ifdef ENABLE_MIDI_LEARN
+  if (level == MIDI_LIST || level == MIDI_EDIT) {
+    const bool left = event.control == CONTROL_ENCODER_L;
+    if (event.type == UI::EVENT_ENCODER) {
+      if (level == MIDI_LIST) midilearn::TurnView(left, event.value);
+      else midilearn::TurnEdit(left, event.value);
+    } else if (b_pressed) {
+      if (level == MIDI_EDIT) midilearn::ToggleLearn();
+    } else if (z_pressed) {
+      if (MidiLearn::learning() >= 0) {
+        MidiLearn::StopLearn();
+      } else if (level == MIDI_EDIT) {
+        midilearn::CloseEdit();
+        level = MIDI_LIST;
+      } else {
+        level = CONFIGS;
+      }
+    } else if (pressed && event.control == CONTROL_BUTTON_R && MidiLearn::learning() < 0) {
+      if (level == MIDI_EDIT) {
+        if (midilearn::PushEdit()) level = MIDI_LIST;
+      } else {
+        midilearn::OpenEdit();
+        level = MIDI_EDIT;
+      }
+    }
+    return true;
+  }
+#endif
+
+#ifndef NO_HEMISPHERE
+  if (level == APPLETS) {
+    if (confirm) {
+      if (z_pressed) confirm = false;
+      if (!b_pressed) return true;
+      confirm = false;
+      close();
+      if (applets::cursor != app->applet_in_slot(applets::slot)) app->SetSlotApplet(applets::slot, applets::cursor);
+      popup(FL("Loaded into %c!"), FL("ABXY")[applets::slot]);
+    } else if (applets::show_info) {
+      if (z_pressed) applets::show_info = false;
+      else if (b_pressed) confirm = true;
+      else if (pressed && event.control == CONTROL_BUTTON_Y) info::Turn();
+    } else if (event.type == UI::EVENT_ENCODER) {
+      // with X or Y still held from opening it, both encoders scroll
+      if (event.mask & (CONTROL_BUTTON_X | CONTROL_BUTTON_Y)) applets::Scroll(app, event.value);
+      else if (applets::pick_slot) applets::TurnSlot(event.control == CONTROL_ENCODER_L ? 0 : event.value);
+      else if (event.control == CONTROL_ENCODER_L) applets::TurnCategory(app, event.value > 0 ? 1 : -1);
+      else applets::Scroll(app, event.value);
+    } else if (pressed && event.control == CONTROL_BUTTON_R) {
+      applets::pick_slot = !applets::pick_slot;
+    } else if (pressed && event.control == CONTROL_BUTTON_Y) {
+      info::Open(app, applets::cursor, applets::slot, -1);
+      applets::show_info = true;
+    } else if (z_pressed && applets::pick_slot) {
+      applets::pick_slot = false;
+    } else if (z_pressed) {
+      level = direct ? CLOSED : MAIN;
+    } else if (b_pressed) {
+      confirm = true;
+    }
+    return true;
+  }
+#endif
+
+#ifdef ENABLE_AUDIO_SWITCHER
+  if (level == AUDIO) {
+    if (audio::Refresh(app)) return true; // this was meant for the page before
+    const bool push = pressed && (event.control == CONTROL_BUTTON_L || event.control == CONTROL_BUTTON_R);
+    if (confirm) {
+      if (z_pressed) confirm = false;
+      if (!b_pressed) return true;
+      confirm = false;
+      close();
+      audio::Load(app);
+    } else if (b_pressed || push) {
+      if (audio::Select()) {
+        close();
+        audio::Load(app);
+      }
+    } else if (z_pressed) {
+      if (audio::show_info) audio::show_info = false;
+      else close(); // back to the Audio Rack
+    } else if (pressed && event.control == CONTROL_BUTTON_Y) {
+      audio::show_info = !audio::show_info;
+    } else if (event.type == UI::EVENT_ENCODER && !audio::show_info) {
+      if (event.control == CONTROL_ENCODER_L) audio::TurnCategory(app, event.value > 0 ? 1 : -1);
+      else audio::Scroll(app, event.value);
+    }
+    return true;
+  }
+#endif
+
+  if (level == JOB) {
+    if (z_pressed && Backup::can_cancel()) {
+      const bool remote = Backup::remote();
+      Backup::Stop(); // restarts the module if files were restored
+      level = remote ? CLOSED : STORAGE;
+    } else if (b_pressed && !Backup::active() && (!restoring || internal_files)) {
+      Backup::StartInternal(restoring);
     }
     return true;
   }
@@ -408,7 +702,14 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
   }
   if (pressed) {
     if (event.control == CONTROL_BUTTON_B) execute(app);
-    else if (event.control == CONTROL_BUTTON_Z) level = ROOT;
+    else if (event.control == CONTROL_BUTTON_Z) level = direct ? CLOSED : list_back;
+#ifndef NO_HEMISPHERE
+    else if (event.control == CONTROL_BUTTON_Y && can_preview(app)) {
+      info::Open(app, app->library_applet(cursor), mode - AppBase::PRESET_APPLET_A, cursor);
+      confirm = false;
+      level = PREVIEW;
+    }
+#endif
   }
   return true;
 }
@@ -417,167 +718,302 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
 FLASHMEM __attribute__((noinline)) static void DrawModeHeader(const char *name) {
   gfxIcon(1, 1, LEFT_ICON);
   gfxPrint(11, 1, name);
-  gfxIcon(11 + int(strlen(name)) * 6 + 2, 1, RIGHT_ICON);
+  gfxIcon(min(11 + int(strlen(name)) * 6 + 2, 84), 1, RIGHT_ICON);
+}
+FLASHMEM __attribute__((noinline)) static void print_right(int y, const char *text) {
+  gfxPrint(128 - int(strlen(text)) * 6, y, text);
+}
+// The frame of every page: what B does (or null), the two lines, what Z does,
+// and beside it a hint (or null, max. 13 characters). The title comes from the page.
+FLASHMEM __attribute__((noinline)) static void DrawFrame(const char *b, const char *z, const char *hint) {
+  if (b) print_right(1, b);
+  graphics.drawHLine(0, 9, 128);
+  graphics.drawHLine(0, 52, 128);
+  gfxPrint(1, 55, z);
+  if (hint) print_right(55, hint);
+}
+FLASHMEM __attribute__((noinline)) static void DrawScrollbar(int first, int hidden) {
+  graphics.drawVLine(126, 11, 40);
+  graphics.drawRect(125, 11 + first * 35 / hidden, 3, 5);
+}
+
+FLASHMEM __attribute__((noinline)) static void DrawList(const AppBase *app) {
+  const Level lv = level == CLOSED ? MAIN : level;
+  const char *title = FL("Main Menu");
+  if (lv == CONFIGS) title = FL("Device Configs");
+  else if (lv == ROOT) title = FL("Presets");
+  else if (lv == STORAGE) title = restoring ? FL("Restore from") : FL("Backup to");
+  gfxPrint(1, 1, title);
+
+  const bool clock_app = app->id() == TWOCCS("QS") || app->id() == TWOCCS("HS")
+                      || app->id() == TWOCCS("C8");
+  const char *z = FL("Z: Exit");
+  if (lv != MAIN || (level == CLOSED && z_closes_page(app))) z = FL("Z: Back");
+  else if (level == CLOSED && clock_app) // Z held: letting go toggles the clock
+    z = FL("Z: Clock Start / Stop");
+  DrawFrame(nullptr, z);
+
+  // the shortcut of an entry behind it in ()
+  constexpr int ROWS = 4;
+  uint8_t ids[MAX_LIST];
+  const int n = list_items(app, lv, ids) - 1; // without the last, what Z does
+  const int c = list_cursor(lv);
+  const int first = n > ROWS ? constrain(c - 1, 0, n - ROWS) : 0;
+  char line[24];
+  for (int r = 0; r < ROWS && first + r < n; ++r) {
+    const int i = first + r, id = ids[i], y = 11 + r * 10;
+    const char *name = "", *key = "";
+    if (lv == MAIN) {
+      name = main_names[id]; key = main_keys[id];
+    } else if (lv == ROOT) {
+      name = preset_names[id]; key = preset_keys[id];
+    } else if (lv == STORAGE) {
+      name = storage_names[id];
+      if (id == ST_INTERNAL) name = SDcard_Ready ? FL("Internal (SD)") : FL("Internal (Flash)");
+    } else if (id < AppBase::APP_PAGE_COUNT) {
+      name = page_names[id]; key = page_keys[id];
+    } else if (id == S_ENCODER_ACCEL) {
+      name = global_settings.encoders_enable_acceleration ? FL("Enc Accel: On") : FL("Enc Accel: Off");
+#ifdef USB_GAMEPAD
+    } else if (id == S_GAMEPAD) {
+      name = FL("Game Controller");
+#endif
+    } else if (id == S_MIDI_LEARN) {
+      name = FL("MIDI Learn");
+    } else if (id == S_JUMP_LOADS) {
+      const int what = app->jump_loads();
+      name = what == AppBase::JUMP_AUDIO ? FL("Jump loads: Audio")
+           : what == AppBase::JUMP_BOTH ? FL("Jump loads: Both") : FL("Jump loads: CV");
+    } else {
+      name = FL("Debug Info");
+    }
+    if (lv == ROOT && id == P_BANK) snprintf(line, sizeof(line), FL("%s: %d"), name, app->current_bank());
+    else if (key[0]) snprintf(line, sizeof(line), FL("%s (%s)"), name, key);
+    else snprintf(line, sizeof(line), FL("%s"), name);
+    gfxPrint(2, y + 1, line);
+    if (i == c) graphics.invertRect(0, y, n > ROWS ? 124 : 128, 10);
+  }
+  if (n > ROWS) DrawScrollbar(first, n - ROWS);
+}
+
+FLASHMEM __attribute__((noinline)) static void DrawCopy(const AppBase *app) {
+  const auto kind = AppBase::CopyKind(copy_kind);
+  char line[24];
+  if (copy_source < 0) {
+    DrawModeHeader(copy_kind_names[copy_kind]);
+    DrawFrame(FL("B:Copy"), FL("Z: Back"), FL("From where?"));
+    app->DrawCopyPanel(kind, cursor, copy_source);
+    return;
+  }
+  char from[4];
+  strncpy(from, app->copy_item_name(kind, copy_source), sizeof(from) - 1);
+  from[sizeof(from) - 1] = 0;
+  if (copy_option >= 0) {
+    snprintf(line, sizeof(line), FL("%s to %s"), from, app->copy_item_name(kind, cursor));
+    gfxPrint(1, 1, line);
+    DrawFrame(FL("B:Copy"), FL("Z: Back"));
+    app->DrawCopyOptions(kind, copy_option);
+    return;
+  }
+  const bool alike = app->copy_compatible(kind, copy_source, cursor);
+  const bool ready = cursor != copy_source && alike;
+  if (ready) snprintf(line, sizeof(line), FL("%s to %s"), from, app->copy_item_name(kind, cursor));
+  else snprintf(line, sizeof(line), FL("%s to:"), from);
+  gfxPrint(1, 1, line);
+  DrawFrame(ready ? FL("B:Copy") : nullptr, FL("Z: Back"), alike ? FL("To where?") : FL("Mono/Stereo!"));
+  app->DrawCopyPanel(kind, cursor, copy_source);
+}
+
+// The slots with what they hold, for Load, Save and Delete
+FLASHMEM __attribute__((noinline)) static void DrawSlots(const AppBase *app, AppBase::PresetPart part, bool filled) {
+  // white column, the selected slot stays black and joins its contents;
+  // with one line per slot the selected line is white, as in the menus
+  const bool one_line = app->preset_part_one_line(part);
+  const int first = constrain(cursor - 1, 0, AppBase::kPresetSlots - 4);
+  for (int r = 0; r < 4; ++r) {
+    const int i = first + r, y = 11 + r * 10;
+    gfxPrint(5, y + 1, Strings::capital_letters[i]);
+    if (one_line) { // e.g. a library: one applet per slot, on its own line
+      if (app->preset_part_filled(part, i))
+        app->DrawPresetLine(part, i, 20, y + 1);
+      else
+        gfxPrint(20, y + 1, FL("(empty)"));
+    }
+    if (!one_line && i != cursor) graphics.invertRect(0, y, 16, 10);
+  }
+  DrawScrollbar(first, AppBase::kPresetSlots - 4);
+  if (one_line) { // the contents are drawn; the title tells where they go
+    graphics.invertRect(0, 11 + (cursor - first) * 10, 124, 10);
+    return;
+  }
+  if (filled) app->DrawPresetInfo(part, cursor, 20, 11, millis() / 1000);
+  else gfxPrint(20, 27, FL("(empty)"));
+}
+
+FLASHMEM __attribute__((noinline)) static void DrawJob() {
+  const auto state = Backup::state();
+  const bool files = Backup::is_files();
+  gfxPrint(1, 1, files ? FL("Files") : restoring ? FL("Restore") : FL("Backup"));
+  char line[24] = "";
+
+  if (state == Backup::IDLE) { // Internal, before it starts
+    const bool possible = !restoring || internal_files;
+    DrawFrame(possible ? FL("B:Start") : nullptr, FL("Z: Back"));
+    if (internal_files) snprintf(line, sizeof(line), FL("Backup: %d files"), internal_files);
+    gfxPrint(2, 12, internal_files ? line : FL("No backup yet"));
+    if (restoring && internal_files) {
+      gfxPrint(2, 27, FL("Replaces all presets"));
+      gfxPrint(2, 37, FL("and restarts!"));
+    } else if (!restoring) {
+      gfxPrint(2, 27, FL("Saved presets and"));
+      gfxPrint(2, 37, SDcard_Ready ? FL("settings, to SD") : FL("settings, to flash"));
+    }
+    return;
+  }
+
+  const bool restart = restoring && state == Backup::DONE;
+  const char *z = files ? FL("Z: Close") : FL("Z: Cancel");
+  if (!Backup::can_cancel()) z = FL("Please wait");
+  else if (restart) z = FL("Restarting...");
+  else if (state == Backup::DONE || state == Backup::FAILED || state == Backup::USB_WAIT) z = FL("Z: Back");
+  DrawFrame(nullptr, z);
+
+  switch (state) {
+    case Backup::USB_WAIT:
+      gfxPrint(1, 12, FL("Connect via USB-C"));
+      gfxPrint(1, 22, FL("Open"));
+      gfxPrint(1, 32, FL("www.padbangers.com/oc")); // leads to the backup page
+      gfxPrint(1, 43, FL("Waiting..."));
+      break;
+    case Backup::DONE:
+      gfxPrint(2, 27, files ? FL("Closed") : restoring ? FL("Restored!") : FL("Backup done!"));
+      break;
+    case Backup::FAILED:
+      gfxPrint(2, 17, FL("Failed:"));
+      gfxPrint(2, 32, Backup::message());
+      break;
+    default:
+      if (!Backup::file_number()) { gfxPrint(2, 27, FL("Connected")); break; }
+      if (Backup::file_count())
+        snprintf(line, sizeof(line), FL("File %d of %d"), Backup::file_number(), Backup::file_count());
+      else
+        snprintf(line, sizeof(line), FL("File %d"), Backup::file_number());
+      gfxPrint(2, 14, line);
+      gfxPrint(2, 26, Backup::message());
+      if (Backup::file_count()) {
+        graphics.drawFrame(2, 40, 124, 7);
+        graphics.drawRect(4, 42, 120 * Backup::file_number() / Backup::file_count(), 3);
+      }
+      break;
+  }
 }
 
 FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
   graphics.clearRect(0, 0, 128, 64);
+  char line[24];
 
-  if (level == CLOSED || level == MAIN || level == CONFIGS) {
-    const Level lv = level == CLOSED ? MAIN : level;
-    gfxPrint(1, 1, lv == MAIN ? "Main Menu" : "Device Configs");
-    graphics.drawHLine(0, 9, 128);
+  if (level == CLOSED || is_list(level)) return DrawList(app);
+  if (level == COPY) return DrawCopy(app);
+  if (level == JOB) return DrawJob();
+#ifdef USB_GAMEPAD
+  if (level == GAMEPAD) {
+    gfxPrint(1, 1, FL("Controller"));
+    DrawFrame(gamepad::learning ? FL("B:Cancel") : FL("B:Learn"), gamepad::learning ? FL("Z: Cancel") : FL("Z: Back"), gamepad::Hint());
+    gamepad::DrawMaps();
+    DrawScrollbar(gamepad::first(), HS::GAMEPAD_MAP_MAX - 4);
+    return;
+  }
+#endif
 
-    // a plain list, the shortcut of an entry behind it in ();
-    // the last entry (what Z does) stays on the bottom line
-    constexpr int ROWS = 4;
-    uint8_t ids[MAX_LIST];
-    const int n = list_items(app, lv, ids);
-    const int scrolled = n - 1;
-    const int c = list_cursor(lv);
-    const int first = scrolled > ROWS ? constrain(c - 1, 0, scrolled - ROWS) : 0;
-    char line[24];
-    for (int r = 0; r <= ROWS; ++r) {
-      const bool bottom = r == ROWS;
-      if (!bottom && first + r >= scrolled) continue;
-      const int i = bottom ? n - 1 : first + r, id = ids[i];
-      const int y = bottom ? 54 : 11 + r * 10;
-      const char *name = "", *key = "";
-      if (id == ID_BACK) {
-        const bool clock_app = app->id() == TWOCCS("QS") || app->id() == TWOCCS("HS")
-                            || app->id() == TWOCCS("C8");
-        if (lv != MAIN || (level == CLOSED && z_closes_page(app))) name = "Z: Back";
-        else if (level == CLOSED && clock_app) // Z held: letting go toggles the clock
-          name = "Z: Clock Start / Stop";
-        else name = "Z: Exit";
-      } else if (lv == MAIN) {
-        name = main_names[id]; key = main_keys[id];
-      } else if (id < AppBase::APP_PAGE_COUNT) {
-        name = page_names[id]; key = page_keys[id];
-      } else if (id == S_ENCODER_ACCEL) {
-        name = global_settings.encoders_enable_acceleration ? "Enc Accel: On" : "Enc Accel: Off";
-      } else {
-        name = "Debug Info";
-      }
-      if (key[0]) snprintf(line, sizeof(line), "%s (%s)", name, key);
-      else snprintf(line, sizeof(line), "%s", name);
-      gfxPrint(bottom ? 1 : 2, y + 1, line); // 21 characters fill the line from x 1
-      if (i == c) graphics.invertRect(0, y, scrolled > ROWS ? 124 : 128, 10);
-    }
-    graphics.drawHLine(0, 52, 128);
-    if (scrolled > ROWS) {
-      graphics.drawVLine(126, 11, 40);
-      graphics.drawRect(125, 11 + first * 35 / (scrolled - ROWS), 3, 5);
-    }
+#ifdef ENABLE_MIDI_LEARN
+  if (level == MIDI_LIST) return midilearn::Draw(false);
+  if (level == MIDI_EDIT) return midilearn::Draw(true);
+#endif
+
+#ifndef NO_HEMISPHERE
+  if (level == PREVIEW) return info::Draw();
+  if (level == APPLETS) return applets::DrawPage(app);
+#endif
+#ifdef ENABLE_AUDIO_SWITCHER
+  if (level == AUDIO) return audio::DrawPage(app);
+#endif
+
+  if (level == BANK) {
+    gfxPrint(1, 1, FL("Bank"));
+    DrawFrame(FL("B:Load"), FL("Z: Back"));
+    snprintf(line, sizeof(line), FL("Bank %d"), bank_cursor);
+    gfxPrint(2, 17, line);
+    snprintf(line, sizeof(line), FL("Now: %d"), app->current_bank());
+    gfxPrint(2, 32, line);
+    print_right(32, SDcard_Ready ? FL("SD card") : FL("Internal"));
     return;
   }
 
-  graphics.drawFrame(9, 10, 110, 44);
-
-  if (level == ROOT) {
-    gfxPrint(1, 1, "Presets");
-    gfxPrint(92, 1, "Z:Back");
-    gfxPrint(18, 13, "A  Load");
-    gfxPrint(18, 23, "B  Save");
-    if (app->copy_kinds()) gfxPrint(18, 33, "X  Copy Settings");
+  if (level == DELETE) {
+    const bool used = slot_used(app, cursor);
+    if (confirm) snprintf(line, sizeof(line), FL("Delete %c?"), Strings::capital_letters[cursor][0]);
+    else snprintf(line, sizeof(line), FL("Delete"));
+    gfxPrint(1, 1, line);
+    DrawFrame(!used ? nullptr : confirm ? FL("B:Yes") : FL("B:Delete"), FL("Z: Back"));
+    DrawSlots(app, AppBase::PRESET_ALL, used);
     return;
   }
 
-  if (level == COPY) {
-    const auto kind = AppBase::CopyKind(copy_kind);
-    char line[24];
-    if (copy_source < 0) {
-      DrawModeHeader(copy_kind_names[copy_kind]);
-      snprintf(line, sizeof(line), "B:Copy %s", app->copy_item_name(kind, cursor));
-    } else if (copy_option >= 0) {
-      snprintf(line, sizeof(line), "Copy %s to %s:", app->copy_item_name(kind, copy_source),
-               app->copy_item_name(kind, cursor));
-      gfxPrint(1, 1, line);
-      gfxPrint(92, 1, "Z:Back");
-      app->DrawCopyOptions(kind, copy_option);
-      gfxPrint(1, 56, "B:Copy");
-      return;
-    } else {
-      snprintf(line, sizeof(line), "Copy %s to:", app->copy_item_name(kind, copy_source));
-      gfxPrint(1, 1, line);
-      if (cursor == copy_source)
-        snprintf(line, sizeof(line), "Pick a target");
-      else if (!app->copy_compatible(kind, copy_source, cursor))
-        snprintf(line, sizeof(line), "Not mono/stereo alike");
-      else
-        snprintf(line, sizeof(line), "B:Copy %s to %s", app->copy_item_name(kind, copy_source),
-                 app->copy_item_name(kind, cursor));
-    }
-    gfxPrint(92, 1, "Z:Back");
-    app->DrawCopyPanel(kind, cursor, copy_source);
-    gfxPrint(1, 56, line);
-    return;
-  }
-
+  // LIST
+  const char *z = direct ? FL("Z: Exit") : FL("Z: Back");
   if (mode < 0) { // an app without presets, in Load
-    gfxPrint(1, 1, saving ? "Save" : "Load");
-    gfxPrint(92, 1, "Z:Back");
-    gfxPrint(13, 27, "Nothing to load");
+    gfxPrint(1, 1, FL("Load"));
+    DrawFrame(nullptr, z);
+    gfxPrint(2, 27, FL("Nothing to load"));
     return;
   }
 
+  DrawModeHeader(mode_names[mode]);
   if (mode == FULL_SCREEN_APPS) {
-    DrawModeHeader(mode_names[mode]);
-    gfxPrint(13, 15, "Scales, waveforms");
-    gfxPrint(13, 27, "and other apps.");
-    gfxPrint(13, 39, "Loads at power-on");
-    gfxPrint(1, 56, "B:Save");
-    gfxPrint(92, 56, "Z:Back");
+    DrawFrame(FL("B:Save"), z);
+    gfxPrint(2, 14, FL("Scales, waveforms"));
+    gfxPrint(2, 26, FL("and other apps."));
+    gfxPrint(2, 38, FL("Loads at power-on"));
     return;
   }
 
   const auto part = AppBase::PresetPart(mode);
   const bool filled = app->preset_part_filled(part, cursor);
-  const char letter = Strings::capital_letters[cursor][0];
-  char line[24];
-
-  DrawModeHeader(mode_names[mode]);
-  gfxPrint(92, 1, "Z:Back");
-
-  // slot list: white column, the selected slot stays black and joins the panel
-  const bool one_line = app->preset_part_one_line(part);
-  const int first = constrain(cursor - 1, 0, AppBase::kPresetSlots - 4);
-  for (int r = 0; r < 4; ++r) {
-    const int i = first + r, y = 12 + r * 10;
-    gfxPrint(14, y + 1, Strings::capital_letters[i]);
-    if (one_line) { // e.g. a library: one applet per slot, on its own line
-      if (app->preset_part_filled(part, i))
-        app->DrawPresetLine(part, i, 29, y + 1);
-      else
-        gfxPrint(29, y + 1, "(empty)");
-    }
-    if (i != cursor) graphics.invertRect(10, y, 16, 10);
+  const char *hint = nullptr;
+  if (saving && filled) {
+    snprintf(line, sizeof(line), FL("Overwrites %c"), Strings::capital_letters[cursor][0]);
+    hint = line;
+  } else if (can_preview(app)) {
+    hint = FL("Y: Info");
   }
-  graphics.drawVLine(116, 12, 40);
-  graphics.drawRect(115, 12 + first * 35 / (AppBase::kPresetSlots - 4), 3, 5);
-
-  if (one_line)
-    ; // already drawn
-  else if (filled)
-    app->DrawPresetInfo(part, cursor, 29, 12, millis() / 1000);
-  else
-    gfxPrint(29, 27, "(empty)");
-
-  if (saving)
-    snprintf(line, sizeof(line), filled ? "B:Save %c (overwrite)" : "B:Save to %c", letter);
-  else if (!filled)
-    snprintf(line, sizeof(line), "%c is empty", letter);
-  else if (into(mode))
-    snprintf(line, sizeof(line), "B:Load %c into %c", letter, into(mode));
-  else
-    snprintf(line, sizeof(line), "B:Load %c", letter);
-  gfxPrint(1, 56, line);
+  DrawFrame(saving ? FL("B:Save") : filled ? FL("B:Load") : nullptr, z, hint);
+  DrawSlots(app, part, filled);
 }
 
 } // namespace zmenu
 
 bool AppBase::preset_menu_open() { return zmenu::is_open(); }
 void AppBase::BackFromAppMenu() { zmenu::back_to_menu(); }
+FLASHMEM void AppBase::OpenLoadList(PresetPart part, int slot) {
+  zmenu::open_list(this, false);
+  zmenu::mode = part;
+  zmenu::cursor = constrain(slot, 0, kPresetSlots - 1);
+  zmenu::direct = true;
+}
+FLASHMEM void AppBase::OpenAppletSwitcher(int slot, int steps) {
+#ifndef NO_HEMISPHERE
+  zmenu::applets::Open(this, slot);
+  zmenu::applets::Scroll(this, steps);
+  zmenu::direct = true;
+  zmenu::level = zmenu::APPLETS;
+#endif
+}
+FLASHMEM void AppBase::OpenAudioSwitcher(int stage) {
+#ifdef ENABLE_AUDIO_SWITCHER
+  zmenu::audio::Open(this, stage);
+  zmenu::level = zmenu::AUDIO;
+#endif
+}
 
 void AppBase::InitDefaults()
 {
@@ -691,6 +1127,9 @@ void AppBase::DispatchAppEvent(AppEvent app_event)
   // NOTE it might make sense/simplify things further to split this into
   // dedicated functions for the derived classes (OnSuspend/OnResume etc) since
   // a lot of the apps have very similar, mostly empty implementations.
+  // The screensaver must not stop a transfer, and no auto-save may write the
+  // old presets over restored files.
+  if (Backup::active()) return;
   HandleAppEvent(app_event);
   zmenu::close();
 }
@@ -703,10 +1142,37 @@ void AppBase::EditIOSettings()
   }
 }
 
+// The computer started a transfer: its page opens, and closes with it
+FLASHMEM __attribute__((noinline)) static void follow_remote_backup() {
+  static bool shown = false;
+  const bool remote = Backup::remote();
+  if (remote && !shown) {
+    io_settings_menu.Close();
+    ui.Poke(); // no screensaver
+    zmenu::confirm = false;
+    zmenu::restoring = Backup::is_restore();
+    zmenu::level = zmenu::JOB;
+  } else if (!remote && shown && zmenu::level == zmenu::JOB && !Backup::active()) {
+    zmenu::close();
+  }
+  shown = remote;
+}
+
 void AppBase::DispatchLoop()
 {
+  follow_remote_backup();
   if (io_settings_menu.active())
     io_settings_menu.Update();
+#ifdef USB_GAMEPAD
+  if (zmenu::level == zmenu::GAMEPAD) zmenu::gamepad::PollLearn();
+#endif
+
+#ifdef ENABLE_MIDI_LEARN
+  if (zmenu::level != zmenu::MIDI_EDIT) MidiLearn::StopLearn();
+  if (zmenu::level != zmenu::MIDI_LIST && zmenu::level != zmenu::MIDI_EDIT) {
+    MidiLearn::Save(); // if something changed: when the pages were left, or by a preset
+  }
+#endif
 
   Loop();
 }

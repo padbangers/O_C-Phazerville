@@ -74,6 +74,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(cursor, 1)) return; // from MIDI Learn
         if (cursor == 0) {
             rise = constrain(rise + direction, 0, HEM_SLEW_MAX_VALUE);
             last_ms_value = Proportion(rise, HEM_SLEW_MAX_VALUE, HEM_SLEW_MAX_TICKS) / 17;

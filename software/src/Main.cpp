@@ -38,6 +38,8 @@
 #include "OC_digital_inputs.h"
 #include "OC_menus.h"
 #include "OC_strings.h"
+#include "OC_backup.h"
+#include "OC_midi_learn.h"
 #include "OC_ui.h"
 #include "OC_options.h"
 #include "src/drivers/display.h"
@@ -508,6 +510,9 @@ FLASHMEM void setup() {
   bool firstrun = false;
   // load global config file. try SD first, fallback to LFS.
   // success indicates it is not our first time
+#ifdef ENABLE_MIDI_LEARN
+  OC::MidiLearn::Load();
+#endif
   firstrun = !(PhzConfig::load_config(PhzConfig::CONFIG_FILENAME, SD) || PhzConfig::load_config());
   if (firstrun) {
     // GLOBALS.CFG missing/corrupt: try the boot-time backup before the
@@ -611,6 +616,8 @@ static size_t cap_idx = 0;
 FLASHMEM __attribute__((noinline))
 void SerialHandler() {
   static bool unlocked = false;
+  const char *refused = nullptr; // why no backup can start now
+  if (ui_mode == OC::UI_MODE_APP_SETTINGS) refused = FL("Close the App Menu on the module");
 
   if (Serial && Serial.available() > 0) {
     bool capreq = !unlocked;
@@ -619,6 +626,10 @@ void SerialHandler() {
     if (unlocked) do {
       static uint32_t cmd = 0;
       char c = Serial.read();
+      if (OC::Backup::Listen(c, refused)) {
+        if (OC::Backup::usb_active()) return; // the rest belongs to the transfer
+        continue;
+      }
       cmd = (cmd << 8) | c;
       static uint8_t *cmd_bytes = (uint8_t*)&cmd;
 
@@ -770,7 +781,9 @@ void SerialHandler() {
     else {
       static constexpr uint32_t PEW = FOURCCS("Pew!");
       static uint32_t unlock_shift = 0;
-      unlock_shift = (unlock_shift << 8) | (uint8_t)Serial.read();
+      const char c = Serial.read();
+      if (OC::Backup::Listen(c, refused)) return;
+      unlock_shift = (unlock_shift << 8) | (uint8_t)c;
       if (unlock_shift == PEW) {
         unlocked = true;
         Serial.println("Pew!");
@@ -882,6 +895,12 @@ void ProcessMIDI(T1 &device) {
     // Serial-to-Serial Thru still happens in the library, if enabled
 #endif
 
+#ifdef ENABLE_MIDI_LEARN
+    using OC::MidiLearn::D_USB, OC::MidiLearn::D_HOST_1, OC::MidiLearn::D_HOST_2, OC::MidiLearn::D_TRS;
+    const int source = thrumask == mMaskUSBDev ? D_USB : thrumask == mMaskUSBHost ? D_HOST_1
+                     : thrumask == mMaskUSBHost2 ? D_HOST_2 : D_TRS;
+#endif
+
     const bool clkrx = ~midi_clkrx_disable & thrumask;
     const bool msgrx = ~midi_msgrx_disable & thrumask;
 
@@ -934,6 +953,9 @@ void ProcessMIDI(T1 &device) {
       // send it along
       SendMIDIThru(msg, thrumask);
 #endif
+#ifdef ENABLE_MIDI_LEARN
+      if (msgrx) OC::MidiLearn::Receive(OC::app_switcher.current_app(), msg, source);
+#endif
       OC::app_switcher.current_app()->HandleMIDIMessage(msg);
     }
 }
@@ -959,7 +981,9 @@ FLASHMEM __attribute__((noinline)) void loop() {
     thisUSB.Task();
 #endif
 
-    if (Serial) {
+    OC::Backup::Poll();
+    const bool serial_free = !OC::Backup::usb_active();
+    if (Serial && serial_free) {
       SerialHandler();
       CaptureHandler();
     }
@@ -981,7 +1005,7 @@ FLASHMEM __attribute__((noinline)) void loop() {
       app_switcher.current_app()->DispatchLoop();
 
     // give frame cap another chance in here
-    if (Serial) {
+    if (Serial && serial_free) {
       CaptureHandler();
     }
 

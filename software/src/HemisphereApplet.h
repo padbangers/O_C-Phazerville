@@ -67,17 +67,25 @@ public: \
 
 namespace HS {
 
-enum AppletCategory : uint8_t {
+// Filter of the Applet Switcher, in the order shown there: alphabetical, with
+// their names in applets/_config.h. An applet can be in more than one.
+enum AppletCategory : uint16_t {
   CAT_NONE = 0,
-  CAT_MODULATOR = (1 << 0), // 0x01
-  CAT_SEQUENCER = (1 << 1), // 0x02
-  CAT_CLOCKING  = (1 << 2), // 0x04
-  CAT_QUANTIZER = (1 << 3), // 0x08
-  CAT_UTILITY   = (1 << 4), // 0x10
-  CAT_MIDI      = (1 << 5), // 0x20
-  CAT_LOGIC     = (1 << 6), // 0x40
-  CAT_OTHER     = (1 << 7), // 0x80
+  CAT_ARP       = (1 << 0),
+  CAT_CLOCK     = (1 << 1),
+  CAT_ENVELOPE  = (1 << 2),
+  CAT_LFO       = (1 << 3),
+  CAT_LOGIC     = (1 << 4),
+  CAT_MIDI      = (1 << 5),
+  CAT_MIXER     = (1 << 6),
+  CAT_QUANTIZER = (1 << 7),
+  CAT_RANDOM    = (1 << 8),
+  CAT_RHYTHM    = (1 << 9),
+  CAT_SEQUENCER = (1 << 10),
+  CAT_SOUND     = (1 << 11),
+  CAT_UTILITY   = (1 << 12),
 };
+constexpr int CATEGORY_COUNT = 13;
 
 class HemisphereApplet;
 
@@ -94,6 +102,12 @@ public:
     static int cursor_countdown[APPLET_CURSOR_COUNT];
     static const char* help[HELP_LABEL_COUNT];
     static EncoderEditor enc_edit[APPLET_CURSOR_COUNT];
+
+    // Fills help[] with this applet's texts, for the Applet Switcher
+    void FetchHelp() const {
+      for (auto &h : help) h = "";
+      SetHelp();
+    }
 
     // Virtual Method signatures
     // - These need to be defined by an actual Applet implementation
@@ -132,18 +146,18 @@ public:
     // 5-bit preset ID
     // 3-bit HEM_SIDE slot ID - assumes no more than 8 applet slots
     // 8-bit key
-    bool GetData(PhzConfig::KEY key, PhzConfig::VALUE &data) {
-      return PhzConfig::getData(
-        (key & 0xff) | (uint16_t(hemisphere & 0x7) << 8) | (uint16_t(preset_id) << 11),
-        data
-      );
-    }
-    void SetData(PhzConfig::KEY key, const PhzConfig::VALUE data) {
-      PhzConfig::setData(
-        (key & 0xff) | (uint16_t(hemisphere & 0x7) << 8) | (uint16_t(preset_id) << 11),
-        data
-      );
-    }
+    bool GetData(PhzConfig::KEY key, PhzConfig::VALUE &data);
+    void SetData(PhzConfig::KEY key, const PhzConfig::VALUE data);
+    // Where the blobs go: normally the current preset and this slot.
+    // data_base >= 0 sends them elsewhere (upper 8 bits of the key), while a
+    // single applet is saved, loaded or copied apart from the current preset.
+    static int32_t data_base;
+    // Applets that use their blobs all the time (FrogSeq) have them in RAM while
+    // they run in a slot; the app copies them from and to the presets.
+    static constexpr int LIVE_KEYS = 32;
+    static uint64_t live_data[APPLET_SLOTS][LIVE_KEYS];
+    static uint32_t live_has[APPLET_SLOTS]; // bit per key
+    static bool live[APPLET_SLOTS];
 
     // standard entry points
     void BaseView(bool full_screen = false, bool parked = true) const;
@@ -182,8 +196,35 @@ public:
     void SetLabel(const char *str) const { enc_edit[hemisphere].label = str; }
     void SetAux(bool aux) const { enc_edit[hemisphere].aux_action = aux; }
 
+    // Turns one parameter from outside (MIDI Learn), as if the user had moved
+    // the cursor there. n: cursor position; applets without a cursor just turn.
+    void TurnParameter(int n, int steps);
+    struct CursorRequest { int position, previous, max, calls; };
+    static CursorRequest *cursor_request; // only while TurnParameter() asks
+
+    // First thing where an applet moves its cursor: true = it was placed from
+    // outside, don't move it. MoveCursor() does this itself.
+    template<typename T>
+    bool TakeCursor(T &cursor, int max) {
+        if (!cursor_request) return false;
+        CursorRequest &req = *cursor_request;
+        switch (++req.calls) {
+          case 1:
+            req.max = max;
+            req.previous = cursor;
+            if (req.position <= max) cursor = static_cast<T>(req.position);
+            break;
+          // The applet moves on, so it hides that position: back to where it
+          // was, or if that is hidden by now, to any that ends its search
+          case 2: cursor = static_cast<T>(req.previous); break;
+          default: cursor = static_cast<T>((int(cursor) + 1) % (max + 1)); break;
+        }
+        return true;
+    }
+
     template<typename T>
     void MoveCursor(T &cursor, int direction, int max) {
+        if (TakeCursor(cursor, max)) return;
         cursor += direction;
         if (cursor_wrap) {
             if (cursor < 0) cursor = max;

@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "../OC_midi_learn.h"
 #ifdef USB_GAMEPAD
 #include <USBHost_t36.h>
 #include "HSGamepad.h"
@@ -29,6 +30,7 @@
 // per bank file
 static constexpr int QUAD_PRESET_COUNT = 32;
 static constexpr int AUDIO_MAGIC_OFFSET = 1024; // something bigger than PRESET_COUNT, just for runtime
+
 static constexpr int PRESET_FILE_REVISION = 1;
 
 using namespace HS;
@@ -39,7 +41,14 @@ public:
   OC_APP_INTERFACE_DECLARE(AppQuadrants, 0);
 
     // Save/Load menu (long-press Z), see OC_app_base.cpp
-    uint16_t preset_parts() const override { return (1 << PRESET_PART_COUNT) - 1; } // all
+    uint16_t preset_parts() const override {
+      constexpr uint16_t all = (1 << PRESET_PART_COUNT) - 1;
+#ifdef ENABLE_MIDI_LEARN
+      return all;
+#else
+      return all & ~(1 << PRESET_MIDI_LEARN);
+#endif
+    }
     bool preset_part_one_line(PresetPart part) const override { return LibraryPosition(part) >= 0; }
     void DrawPresetLine(PresetPart part, int slot, int x, int y) const override;
     int current_preset() const override { return preset_id; }
@@ -47,6 +56,30 @@ public:
     void DrawPresetInfo(PresetPart part, int slot, int x, int y, uint32_t page) const override;
     bool SavePresetPart(PresetPart part, int slot) override;
     void LoadPresetPart(PresetPart part, int slot) override;
+    int library_applet(int slot) const override;
+    const uint8_t *RenderAppletPreview(int index, int position, int slot, char (*help)[22]) override;
+    bool DeletePresetSlot(int slot) override;
+    int current_bank() const override { return bank_num; }
+    void SelectBank(int bank) override { bank_num = constrain(bank, 0, 99); SetBank(bank_num); }
+    int jump_loads() const override { return jump_loads_; }
+    void SetJumpLoads(int what) override { jump_loads_ = constrain(what, 0, JUMP_COUNT - 1); }
+    void StepPreset(int dir) override { ChangePreset(dir); }
+    // Applet Switcher
+    int applet_in_slot(int slot) const override { return slot >= 0 && slot < APPLET_SLOTS ? active_applet_index[slot] : -1; }
+    void SetSlotApplet(int slot, int index) override;
+    // Audio Switcher
+    const char *audio_applet_name(bool stereo, int index) const override { return audio_app.ListedName(stereo, index); }
+    int audio_applet_in_stage(int stage, bool &stereo) const override {
+      return audio_app.StageApplet(HEM_SIDE(stage & 1), stage / 2, stereo);
+    }
+    void SetAudioStage(int stage, int index) override { audio_app.PickApplet(HEM_SIDE(stage & 1), stage / 2, index); }
+    void TurnAppletParameter(int position, int n, int steps) override {
+      if (position >= 0 && position < APPLET_SLOTS) active_applet[position]->TurnParameter(n, steps);
+    }
+    void TurnAudioParameter(int stage, int n, int steps) override {
+      audio_app.TurnParameter(HEM_SIDE(stage & 1), stage / 2, n, steps);
+    }
+    const char *parameter_names(int place) const override;
     // Copy page: applets A B X Y; audio stages as L1 R1 L2 R2 ..., a stereo
     // stage is one item (St1) on the left
     uint8_t copy_kinds() const override { return (1 << COPY_APPLETS) | (1 << COPY_AUDIO); }
@@ -72,6 +105,7 @@ public:
         preset_id = -1;
         audio_preset_id = -1;
         queued_preset = -1;
+        queued_audio = -1;
         preset_cursor = 0;
 
         //HemisphereApplet *active_applet[4]; // Pointers to actual applets
@@ -79,7 +113,6 @@ public:
         view_slot[1] = 0;
         config_cursor = LOAD_PRESET;
 
-        select_mode = -1;
         zoom_slot = HEM_SIDE(0);
         zoom_cursor = ZOOM_PICK_APPLET;
         click_tick = 0;
@@ -108,13 +141,22 @@ public:
     }
     FLASHMEM void Suspend() {
         if (preset_id >= 0) {
-            if (HS::auto_save_enabled)
+            if (HS::auto_save_enabled && !detached())
               StoreToPreset(preset_id);
             // TODO
             //OnSendSysEx();
         }
     }
     FLASHMEM void SetBank(uint8_t id) {
+      if (id != loaded_bank && loaded_bank >= 0) {
+        // loads waiting for the beat still mean the old bank
+        const bool isr = OC::CORE::app_isr_enabled;
+        OC::CORE::app_isr_enabled = false;
+        ProcessQueue();
+        OC::CORE::app_isr_enabled = isr;
+      }
+      loaded_bank = id;
+
       bank_filename[5] = '0' + char(id / 100);
       bank_filename[6] = '0' + char(id / 10 % 10);
       bank_filename[7] = '0' + char(id % 10);
@@ -208,25 +250,33 @@ public:
         LIBRARY_DATA_KEY    = 0x601, // OnDataRequest()
         LIBRARY_OUTPUTS_KEY = 0x602, // slew, atten, out skip, in skip of its 2 channels
 
+        // MIDI Learn, part of the Full Setup: one key per slot, up to 0x65F
+        MIDI_LEARN_KEY = 0x640,
+
         GAMEPAD_MAPS_KEY = 600,
 
         VERSION_KEY = 0xFFFF // 65535
     };
 
     FLASHMEM void DeletePreset(int id) {
+        if (id == preset_id && loaded_bank == home_bank) home_bank = -1; // auto-save must not bring it back
         uint16_t preset_key = id << 11;
         // non-global values are all 0-99 in the enum
         for (int i = 0; i < 100; ++i) {
           PhzConfig::deleteKey(preset_key | i);
         }
+#ifdef ENABLE_MIDI_LEARN
+        for (int i = 0; i < OC::MidiLearn::kMaps; ++i) PhzConfig::deleteKey(preset_key | (MIDI_LEARN_KEY + i));
+#endif
         // TODO:
         //audio_app.deletePresetData(id);
     }
 
     void StoreToPreset(int id);
-    FLASHMEM void store_to_preset(int id) {
+    FLASHMEM bool store_to_preset(int id, bool with_audio = true) {
+        home_bank = loaded_bank;
         preset_id = id;
-        audio_preset_id = id;
+        if (with_audio) audio_preset_id = id;
         // preset id is upper 5 bits - 32 presets per bank
         uint16_t preset_key = id << 11;
 
@@ -280,7 +330,8 @@ public:
             Pack(data, PackLocation{h*8,8}, HS::appletIds[index]);
 
             // applet data
-            applet_data[h] = HS::get_applet(index, HEM_SIDE(h))->OnDataRequest();
+            applet_data[h] = IsLive(index) ? StoreApplet(h, PresetBlobs(id, h))
+                                           : HS::get_applet(index, HEM_SIDE(h))->OnDataRequest();
             PhzConfig::setValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
         }
 
@@ -303,7 +354,8 @@ public:
         );
         PhzConfig::setValue(MIDI_GLOBALS_KEY, data);
 
-        data = PackPackables(jump_trig_);
+        static_assert(DigitalInputMap::Size <= 32, "the upper half holds what the jump loads");
+        data = PackPackables(jump_trig_) | uint64_t(jump_loads_) << 32;
         PhzConfig::setValue(PRESET_JUMP_KEY, data);
 
         // Global quantizer settings
@@ -355,7 +407,12 @@ public:
           }
         }
 
-        audio_app.SavePreset(id);
+        if (with_audio) {
+          audio_app.SavePreset(id);
+#ifdef ENABLE_MIDI_LEARN
+          StoreMidiLearn(id);
+#endif
+        }
 
         bool success = false;
         if (SDcard_Ready)
@@ -365,15 +422,18 @@ public:
 
         if (success)
           PokePopup(HS::MESSAGE_POPUP, "PRESET SAVED!");
+        return success;
     }
 
     void LoadFromPreset(int id);
     FLASHMEM void load_from_preset(int id) {
-        preset_id = id;
         queued_preset = -1;
-
         uint16_t preset_key = id << 11;
-        uint64_t data;
+        uint64_t data = 0;
+        // an empty slot changes nothing: what is running stays where it belongs
+        if (preset_id >= 0 && !(PhzConfig::getValue(preset_key | APPLET_METADATA_KEY, data) && data)) return;
+        home_bank = loaded_bank;
+        preset_id = id;
 
         // applet ids + misc
         if (!PhzConfig::getValue(preset_key | APPLET_METADATA_KEY, data)) return;
@@ -386,6 +446,7 @@ public:
             // applet data
             PhzConfig::getValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
             SetApplet(HEM_SIDE(h), index);
+            if (IsLive(index)) LoadLiveBlobs(h, PresetBlobs(id, h));
             HS::get_applet(index, HEM_SIDE(h))->OnDataReceive(applet_data[h]);
         }
 
@@ -456,6 +517,7 @@ public:
         PokePopup(PRESET_POPUP, OC::Strings::capital_letters[id]);
     }
     FLASHMEM void load_audio(int id) {
+        queued_audio = -1;
         audio_preset_id = id;
         audio_app.LoadPreset(id);
         PokePopup(PRESET_POPUP, OC::Strings::capital_letters[id]);
@@ -465,7 +527,7 @@ public:
         PhzConfig::getValue(FILTERMASK1_KEY, HS::hidden_applets[0]);
         PhzConfig::getValue(FILTERMASK2_KEY, HS::hidden_applets[1]);
         uint64_t data = 0;
-        if (PhzConfig::getValue(LAST_PRESET_KEY, data)) {
+        if (preset_id < 0 && PhzConfig::getValue(LAST_PRESET_KEY, data)) { // for Resume()
           queued_preset = constrain(int(data), 0, QUAD_PRESET_COUNT - 1);
         }
 
@@ -483,8 +545,10 @@ public:
         if (midi_thru_disable & mMaskSerial) MIDI1.turnThruOff();
         else MIDI1.turnThruOn();
 
-        if (PhzConfig::getValue(PRESET_JUMP_KEY, data))
+        if (PhzConfig::getValue(PRESET_JUMP_KEY, data)) {
           UnpackPackables(data, jump_trig_);
+          SetJumpLoads((data >> 32) & 3); // 0 = CV in older files
+        }
 
         // Global quantizer settings
         for (size_t qslot = 0; qslot < QUANT_CHANNEL_COUNT; ++qslot) {
@@ -533,14 +597,45 @@ public:
           }
         }
     }
-    void ProcessQueue() {
-      if (queued_preset >= 0) {
-        LoadFromPreset(queued_preset);
+#ifdef ENABLE_MIDI_LEARN
+    FLASHMEM void StoreMidiLearn(int id) {
+      uint64_t data[OC::MidiLearn::kMaps];
+      OC::MidiLearn::Export(data);
+      for (int i = 0; i < OC::MidiLearn::kMaps; ++i) {
+        const uint16_t key = (id << 11) | (MIDI_LEARN_KEY + i);
+        if (data[i]) PhzConfig::setValue(key, data[i]);
+        else PhzConfig::deleteKey(key);
       }
+    }
+    FLASHMEM int ReadMidiLearn(int id, uint64_t *data) const { // returns how many
+      int n = 0;
+      for (int i = 0; i < OC::MidiLearn::kMaps; ++i) {
+        data[i] = 0;
+        if (PhzConfig::getValue((id << 11) | (MIDI_LEARN_KEY + i), data[i])) ++n;
+      }
+      return n;
+    }
+    // A preset without any, e.g. an older one, keeps those in use
+    FLASHMEM void LoadMidiLearn(int id) {
+      uint64_t data[OC::MidiLearn::kMaps];
+      if (ReadMidiLearn(id, data)) OC::MidiLearn::Import(data);
+    }
+#endif
+
+    void ProcessQueue() {
+      const int cv = queued_preset, audio = queued_audio;
+      if (queued_midi_learn >= 0) load_midi_learn = queued_midi_learn;
+      queued_preset = queued_audio = queued_midi_learn = -1;
+      if (audio >= 0) LoadFromPreset(audio + AUDIO_MAGIC_OFFSET);
+      if (cv >= 0) LoadFromPreset(cv);
     }
     void QueuePresetLoad(int id) {
       if (HS::clock_m.IsRunning()) {
-        queued_preset = id;
+        // CV and audio wait apart: a later load of one keeps the other
+        const int slot = id % AUDIO_MAGIC_OFFSET, what = id / AUDIO_MAGIC_OFFSET;
+        if (what != 1) queued_preset = slot;
+        if (what != 0) queued_audio = slot;
+        if (what != 1) queued_midi_learn = what ? slot : -1; // only with both
         HS::clock_m.BeatSync( [this](){ ProcessQueue(); } );
       }
       else
@@ -549,11 +644,13 @@ public:
 
     void ChangePreset(int dir) {
       if (dir == 0) return;
-      int id = (preset_id < 0) ? 0 : preset_id;
+      const bool audio = jump_loads_ == JUMP_AUDIO;
+      const int current = audio ? audio_preset_id : preset_id;
+      int id = (current < 0) ? 0 : current;
       for (int i = 0; i < QUAD_PRESET_COUNT; i++) {
         id = (id + dir + QUAD_PRESET_COUNT) % QUAD_PRESET_COUNT;
-        if (isValidPreset(id)) {
-          QueuePresetLoad(id);
+        if (audio ? audio_app.PresetSaved(id) : isValidPreset(id)) {
+          QueuePresetLoad(id + jump_loads_ * AUDIO_MAGIC_OFFSET);
           return;
         }
       }
@@ -572,20 +669,19 @@ public:
         HemisphereApplet* next_ = HS::get_applet(index, hemisphere);
         HemisphereApplet* old_ = active_applet[hemisphere];
         if (next_ == old_) {
-            next_applet_index[hemisphere] = active_applet_index[hemisphere] = index;
+            active_applet_index[hemisphere] = index;
             return;
         }
+        // its blobs in RAM stay, like the rest of its state, when it comes back
+        if (IsLive(index)) HemisphereApplet::live[hemisphere] = true;
         next_->BaseStart(hemisphere);
         // make sure we've called Start before changing the shared pointer
         active_applet[hemisphere] = next_;
+        HemisphereApplet::live[hemisphere] = IsLive(index);
         // unload previous applet after swapping
         if (old_) old_->Unload();
-        next_applet_index[hemisphere] = active_applet_index[hemisphere] = index;
+        active_applet_index[hemisphere] = index;
         /*interrupts();*/
-    }
-    void ChangeApplet(HEM_SIDE h, int dir) {
-        int index = HS::get_next_applet_index(next_applet_index[h], dir);
-        next_applet_index[h] = index;
     }
 
     FLASHMEM void HandleMIDIMessage(const HS::MIDIMessage &msg) final {
@@ -636,14 +732,6 @@ public:
       gfxIcon(64 - 8*(zoom_slot & 1), 1, DOWN_ICON, true);
     }
     FLASHMEM void DrawAppletConfig() const {
-      if (select_mode == zoom_slot) {
-        showhide_cursor.Scroll(next_applet_index[zoom_slot] - showhide_cursor.cursor_pos());
-        DrawAppletList(CursorBlink());
-        // dotted screen border during applet select
-        gfxFrame(0, 0, 128, 64, true);
-        return;
-      }
-
       // applet UI view, fullscreen, not parked
       active_applet[zoom_slot]->BaseView(true, false);
       // Applets 3 and 4 get inverted titles
@@ -902,7 +990,10 @@ public:
     void AppletPaste(int slot) {
       if (slot == copy_src || copy_src < 0 || copy_src > RIGHT2_HEMISPHERE) return;
       SetApplet(HEM_SIDE(slot), active_applet_index[copy_src]);
-      active_applet[slot]->OnDataReceive(active_applet[copy_src]->OnDataRequest());
+      // by way of a scratch area: the blobs (e.g. sequence steps) come along
+      const uint64_t data = StoreApplet(copy_src, BLOBS_SCRATCH);
+      RecallApplet(slot, data, BLOBS_SCRATCH);
+      EraseBlobs(BLOBS_SCRATCH);
       ForEachChannel(ch) {
         const int dest = ch + slot * 2;
         const int src = ch + copy_src * 2;
@@ -947,11 +1038,7 @@ public:
               ExitFullScreen();
               break;
             case ZOOM_PICK_APPLET:
-              if (zoom_slot == select_mode) {
-                SetApplet(zoom_slot, next_applet_index[zoom_slot]);
-                ExitFullScreen();
-              } else
-                select_mode = zoom_slot;
+              OpenAppletSwitcher(zoom_slot);
               break;
             //// 0=select; 1,2=trigmap; 3,4=cvmap; 5,6=outmode
             case ZOOM_CV1:
@@ -1088,9 +1175,7 @@ public:
         if (view_state == APPLET_FULLSCREEN) {
           active_applet[zoom_slot]->OnEncoderMove(increment);
         } else if (view_state == APPLET_CONFIG) {
-            if (select_mode == zoom_slot)
-              ChangeApplet(zoom_slot, increment);
-            else if (isEditing) { // enc changes value
+            if (isEditing) { // enc changes value
               switch (zoom_cursor)
               {
                 case ZOOM_TRIG1:
@@ -1124,9 +1209,8 @@ public:
               ResetCursor();
             }
         } else if (event.mask & (OC::CONTROL_BUTTON_X | OC::CONTROL_BUTTON_Y)) {
-            // hold down X or Y to change applet with encoder
-            ChangeApplet(slot, increment);
-            SetApplet(slot, next_applet_index[slot]);
+            // hold down X or Y to pick another applet with encoder
+            OpenAppletSwitcher(slot, increment);
             OC::ui.SetButtonIgnoreMask(event.mask);
         } else {
             active_applet[slot]->OnEncoderMove(increment);
@@ -1150,8 +1234,8 @@ public:
       }
     }
     void ShowPresetSelector() {
-      config_cursor = LOAD_PRESET;
-      preset_cursor = (view_state == AUDIO_SETUP ? audio_preset_id : preset_id) + 1;
+      if (view_state == AUDIO_SETUP) OpenLoadList(PRESET_AUDIO, audio_preset_id);
+      else OpenLoadList(PRESET_CV, preset_id); // the audio goes on
     }
 
     // this toggles the view on a given side
@@ -1181,21 +1265,18 @@ public:
       view_state = APPLETS;
       isEditing = false;
       ClearEditInputMap();
-      select_mode = -1;
     }
     void SetFullScreen(HEM_SIDE hemisphere) {
       SwitchToSlot(hemisphere);
       view_state = APPLET_FULLSCREEN;
       isEditing = false;
       ClearEditInputMap();
-      select_mode = -1;
     }
     void SetAppletConfig(HEM_SIDE hemisphere) {
       SwitchToSlot(hemisphere);
       view_state = APPLET_CONFIG;
       isEditing = false;
       ClearEditInputMap();
-      select_mode = -1;
     }
 
 protected:
@@ -1207,18 +1288,25 @@ private:
     char bank_filename[16] = "BANK_000.DAT";
     uint8_t bank_num = 0;
     int queued_preset = -1;
+    int queued_audio = -1;
+    int queued_midi_learn = -1;
+    // Presets may load in the interrupt, the controls follow in the main loop
+    volatile int load_midi_learn = -1;
+    int loaded_bank = -1;
+    uint8_t jump_loads_ = JUMP_CV; // times AUDIO_MAGIC_OFFSET, as for QueuePresetLoad()
+    int home_bank = -1; // where the running setup was loaded from or saved to; -1 = deleted there
+    // the running setup is in no preset of this bank: no auto-save
+    bool detached() const { return home_bank != loaded_bank; }
     int preset_cursor = 0;
     int copy_src = -1;
     HemisphereApplet *active_applet[4]; // Pointers to actual applets
     int active_applet_index[4]; // Indexes to applets
                       // Left side: 0,2
                       // Right side: 1,3
-    int next_applet_index[4]; // queued from UI thread, handled by Controller
     uint64_t clock_data, global_data, applet_data[4]; // cache of applet data
     bool view_slot[2] = {0, 0}; // Two applets on each side, only one visible at a time
     int config_cursor = LOAD_PRESET;
 
-    int select_mode = -1;
     HEM_SIDE zoom_slot; // Which of the hemispheres (if any) is in fullscreen/help mode
     int zoom_cursor; // QuadZoomCursor
     uint32_t click_tick; // Measure time between clicks for double-click
@@ -1736,6 +1824,23 @@ private:
     static int LibraryPosition(PresetPart part) {
       return (part >= PRESET_APPLET_A && part <= PRESET_APPLET_Y) ? part - PRESET_APPLET_A : -1;
     }
+    // --- Blobs: data some applets keep apart from their 64 bits (SetData), e.g.
+    // the steps of a sequence. Bases are the upper 8 bits of the key: preset, slot.
+    // Of the 8 positions, applets use 0-3, the library 4 and audio 6-7. In 5:
+    static constexpr uint16_t BLOBS_SCRATCH = (31 << 11) | (GLOBAL_CURSOR_EXTRA << 8); // erased after use
+    static constexpr uint16_t PresetBlobs(int preset, int pos) { return uint16_t(preset << 11) | (pos << 8); }
+    static bool IsLive(int index) { return HS::appletIds[index] == FROGSEQ_ID; }
+    static void LoadLiveBlobs(int pos, uint16_t from);
+    static void StoreLiveBlobs(int pos, uint16_t to);
+    static constexpr uint16_t LibraryBlobs(int slot) { return PresetBlobs(slot, 4); } // the presets use 0-3
+    static constexpr int FROGSEQ_ID = 95;
+
+    static void EraseBlobs(uint16_t base);
+    uint64_t StoreApplet(int pos, uint16_t to);
+    void RecallApplet(int pos, uint64_t data, uint16_t from);
+    bool AppletRunning(int applet_id) const;
+    int PreviewPosition(int index, int wanted) const;
+
     bool isValidPreset(int id) const {
       uint64_t data;
       return PhzConfig::getValue(id << 11 | APPLET_METADATA_KEY, data);
@@ -1805,6 +1910,184 @@ static_assert(AppQuadrants::LIBRARY_OUTPUTS_KEY < 0x800, "library keys must stay
 static_assert(AppQuadrants::LIBRARY_APPLET_KEY > 0x5FF, "library keys must stay above the audio sections 1-5");
 static_assert(AppQuadrants::LIBRARY_OUTPUTS_KEY < decltype(audio_app)::CHAIN_FLAGS, "applet library and audio chain library overlap");
 
+FLASHMEM
+void AppQuadrants::EraseBlobs(uint16_t base) {
+  for (int k = 0; k < 256; ++k) PhzConfig::deleteData(base | k);
+}
+// Between a running applet and a preset or library slot
+FLASHMEM
+void AppQuadrants::LoadLiveBlobs(int pos, uint16_t from) {
+  HemisphereApplet::live_has[pos] = 0;
+  for (int k = 0; k < HemisphereApplet::LIVE_KEYS; ++k)
+    if (PhzConfig::getData(from | k, HemisphereApplet::live_data[pos][k]))
+      HemisphereApplet::live_has[pos] |= 1u << k;
+}
+FLASHMEM
+void AppQuadrants::StoreLiveBlobs(int pos, uint16_t to) {
+  EraseBlobs(to);
+  for (int k = 0; k < HemisphereApplet::LIVE_KEYS; ++k)
+    if ((HemisphereApplet::live_has[pos] >> k) & 1)
+      PhzConfig::setData(to | k, HemisphereApplet::live_data[pos][k]);
+}
+
+// Sends the blobs of all applets to one place while it exists. The applets stand
+// still meanwhile (well under a millisecond), so that no other one uses it too.
+struct BlobRedirect {
+  const bool isr = OC::CORE::app_isr_enabled;
+  explicit BlobRedirect(int32_t base) { // -1 = they stay where they are
+    OC::CORE::app_isr_enabled = false;
+    HemisphereApplet::data_base = base;
+  }
+  ~BlobRedirect() {
+    HemisphereApplet::data_base = -1;
+    OC::CORE::app_isr_enabled = isr;
+  }
+};
+
+// The settings of a running applet, with its blobs stored at `to`
+FLASHMEM
+uint64_t AppQuadrants::StoreApplet(int pos, uint16_t to) {
+  const bool live = IsLive(active_applet_index[pos]);
+  BlobRedirect redirect(live ? -1 : int32_t(to));
+  if (!live) EraseBlobs(to);
+  const uint64_t data = active_applet[pos]->OnDataRequest();
+  if (live) StoreLiveBlobs(pos, to);
+  return data;
+}
+// Hands settings to a running applet, with its blobs read from `from`
+FLASHMEM
+void AppQuadrants::RecallApplet(int pos, uint64_t data, uint16_t from) {
+  const bool live = IsLive(active_applet_index[pos]);
+  BlobRedirect redirect(live ? -1 : int32_t(from));
+  if (live) LoadLiveBlobs(pos, from);
+  active_applet[pos]->OnDataReceive(data);
+}
+
+FLASHMEM
+bool AppQuadrants::AppletRunning(int applet_id) const {
+  for (size_t h = 0; h < APPLET_SLOTS; ++h)
+    if (int(HS::appletIds[active_applet_index[h]]) == applet_id) return true;
+  return false;
+}
+// A position whose instance of this applet is not running, the wanted one if
+// possible; -1 = the preview would disturb a running applet.
+FLASHMEM
+int AppQuadrants::PreviewPosition(int index, int wanted) const {
+  const int id = HS::appletIds[index];
+  switch (id) {
+    case 39: return -1; // Tuner: starts the frequency measurement
+    case 81: return -1; // MidiCapture: clears the held notes
+    case 47: case 73: case 89: case 91: // ASR, MultiScale, Relabi, EnvSeq: all instances share data
+      if (AppletRunning(id)) return -1;
+      break;
+    case 59: case 62: // ProbDiv and ProbMeloD: linked with each other
+      if (AppletRunning(59) || AppletRunning(62)) return -1;
+      break;
+    default: break;
+  }
+  for (size_t i = 0; i < APPLET_SLOTS; ++i) {
+    const int pos = (wanted + i) % APPLET_SLOTS;
+    if (active_applet_index[pos] != index) return pos;
+  }
+  return -1;
+}
+
+FLASHMEM
+const char *AppQuadrants::parameter_names(int place) const {
+  if (place >= APPLET_SLOTS) {
+    place -= APPLET_SLOTS;
+    return AppletParams::find(AppletParams::audio_applets, audio_app.StageName(HEM_SIDE(place & 1), place / 2));
+  }
+  const int index = applet_in_slot(place);
+  if (index < 0) return nullptr;
+  return AppletParams::find(AppletParams::cv_applets, AppletParams::key_of(HS::appletIds[index]).text);
+}
+
+FLASHMEM
+int AppQuadrants::library_applet(int slot) const {
+  uint64_t id = 0;
+  if (!PhzConfig::getValue((slot << 11) | LIBRARY_APPLET_KEY, id)) return -1;
+  return HS::get_applet_index_by_id(id);
+}
+
+// Loads the settings into an instance that is not running, draws it once and
+// puts everything back, before the running applets go on.
+FLASHMEM
+const uint8_t *AppQuadrants::RenderAppletPreview(int index, int position, int slot, char (*help)[22]) {
+  static DMAMEM uint8_t image[weegfx::Graphics::kFrameSize];
+  if (index < 0 || index >= HEMISPHERE_AVAILABLE_APPLETS) return nullptr;
+  uint64_t settings = 0;
+  if (slot >= 0) PhzConfig::getValue((slot << 11) | LIBRARY_DATA_KEY, settings);
+  const int pos = PreviewPosition(index, position);
+  if (pos < 0) return nullptr;
+  const bool temporary = !HS::applet_exists(index, pos);
+  HemisphereApplet *applet = HS::get_applet(index, HEM_SIDE(pos));
+  if (!applet) return nullptr;
+
+  {
+    BlobRedirect redirect(BLOBS_SCRATCH);
+    // starting or loading an applet may set its outputs and quantizers
+    const int c = pos * 2;
+    const auto out0 = HS::frame.outputs[c], out1 = HS::frame.outputs[c + 1];
+    const HS::QuantEngineSettings quant[2] = { HS::q_engine[c], HS::q_engine[c + 1] };
+    const int clock0 = HS::frame.clock_countdown[c], clock1 = HS::frame.clock_countdown[c + 1];
+    auto &midi = HS::frame.MIDIState;
+    const bool omni = midi.any_channel_omni;
+    const int log_index = midi.log_index;
+    int16_t midi_out[MIDIMAP_MAX];
+    for (size_t i = 0; i < MIDIMAP_MAX; ++i) midi_out[i] = midi.mapping[i].output;
+    const int lag0 = HS::frame.adc_lag_countdown[c], lag1 = HS::frame.adc_lag_countdown[c + 1];
+
+    applet->BaseStart(HEM_SIDE(pos));
+    const uint64_t before = applet->OnDataRequest(); // what it held, blobs go to the scratch area
+    if (slot >= 0) {
+      HemisphereApplet::data_base = LibraryBlobs(slot);
+      applet->OnDataReceive(settings);
+    }
+
+    memset(image, 0, sizeof(image));
+    const size_t screen = graphics.screen();
+    graphics.Begin(image, weegfx::CLEAR_FRAME_DISABLE);
+    graphics.setScreen(0);
+    applet->BaseView();
+    graphics.End();
+    graphics.setScreen(screen);
+    HS::copy_applet_help(applet, help);
+
+    HemisphereApplet::data_base = BLOBS_SCRATCH;
+    if (slot >= 0) applet->OnDataReceive(before);
+    applet->Unload(); // as after swapping it out
+    if (temporary) HS::free_applet(index, pos);
+
+    midi.any_channel_omni = omni;
+    midi.log_index = log_index;
+    for (size_t i = 0; i < MIDIMAP_MAX; ++i) midi.mapping[i].output = midi_out[i];
+    HS::frame.outputs[c] = out0; HS::frame.outputs[c + 1] = out1;
+    ForEachChannel(ch) {
+      auto &q = HS::q_engine[c + ch];
+      const auto &old = quant[ch];
+      const bool changed = q.scale != old.scale || q.mask != old.mask;
+      static_cast<HS::QuantEngineSettings &>(q) = old;
+      if (changed) q.Reconfig();
+    }
+    HS::frame.clock_countdown[c] = clock0; HS::frame.clock_countdown[c + 1] = clock1;
+    HS::frame.adc_lag_countdown[c] = lag0; HS::frame.adc_lag_countdown[c + 1] = lag1;
+  }
+  EraseBlobs(BLOBS_SCRATCH);
+  return image + (pos & 1) * 64;
+}
+
+// The whole preset: applets, clock, mappings and audio. The libraries stay.
+FLASHMEM
+bool AppQuadrants::DeletePresetSlot(int slot) {
+  if (slot < 0 || slot >= QUAD_PRESET_COUNT) return false;
+  DeletePreset(slot);
+  audio_app.DeletePreset(slot);
+  for (size_t h = 0; h < APPLET_SLOTS; ++h) EraseBlobs(PresetBlobs(slot, h));
+  return SDcard_Ready ? PhzConfig::save_config(bank_filename, SD)
+                      : PhzConfig::save_config(bank_filename);
+}
+
 // Applet library entry: which applet, its settings, and its two output channels
 FLASHMEM
 void AppQuadrants::DrawPresetLine(PresetPart part, int slot, int x, int y) const {
@@ -1852,10 +2135,10 @@ void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
     const bool target = source >= 0;
     for (int h = 0; h < int(APPLET_SLOTS); ++h) {
       const int y = 12 + h * 10;
-      gfxPrint(target ? 105 : 14, y + 1, copy_item_name(kind, h));
-      gfxPrint(target ? 13 : 29, y + 1, HS::get_applet_name(active_applet_index[h]));
-      if (h != cursor) graphics.invertRect(target ? 101 : 10, y, 16, 10);
-      if (h == source) gfxFrame(target ? 10 : 27, y, 90, 10, true);
+      gfxPrint(target ? 117 : 5, y + 1, copy_item_name(kind, h));
+      gfxPrint(target ? 3 : 20, y + 1, HS::get_applet_name(active_applet_index[h]));
+      if (h != cursor) graphics.invertRect(target ? 112 : 0, y, 16, 10);
+      if (h == source) gfxFrame(target ? 0 : 17, y, 110, 10, true);
     }
     return;
   }
@@ -1866,10 +2149,10 @@ void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
     const bool stereo = audio_app.StageIsStereo(s);
     for (int side = 0; side < (stereo ? 1 : 2); ++side) {
       const int item = s * 2 + side;
-      const int x = stereo ? 10 : 10 + side * 54;
-      const int w = stereo ? 108 : 54;
-      strncpy(name, audio_app.StageName(HEM_SIDE(side), s), stereo ? 16 : 8);
-      name[stereo ? 16 : 8] = 0;
+      const int x = side * 64;
+      const int w = stereo ? 128 : 64;
+      strncpy(name, audio_app.StageName(HEM_SIDE(side), s), stereo ? 16 : 10);
+      name[stereo ? 16 : 10] = 0;
       gfxPrint(x + (w - int(strlen(name)) * 6) / 2, y, name);
       if (item == cursor) gfxInvert(x, y - 1, w, 9);
       if (item == source) gfxFrame(x, y - 1, w, 9, true);
@@ -1881,11 +2164,11 @@ void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
 FLASHMEM
 void AppQuadrants::DrawCopyOptions(CopyKind kind, int cursor) const {
   if (kind != COPY_APPLETS) return;
-  gfxPrint(13, 13, "Settings only");
-  gfxPrint(13, 23, "With routing");
-  graphics.invertRect(10, 12 + cursor * 10, 108, 10);
-  gfxPrint(13, 36, "Routing: inputs,");
-  gfxPrint(13, 44, "clock multiplier");
+  gfxPrint(2, 12, "Settings only");
+  gfxPrint(2, 22, "With routing");
+  graphics.invertRect(0, 11 + cursor * 10, 128, 10);
+  gfxPrint(2, 34, "Routing: inputs,");
+  gfxPrint(2, 43, "clock multiplier");
 }
 
 FLASHMEM
@@ -1936,6 +2219,16 @@ void AppQuadrants::CloseAppPage() {
   if (view_state == AUDIO_SETUP || view_state == OVERVIEW) view_state = APPLETS;
 }
 
+// Applet Switcher: loads it and shows that slot
+FLASHMEM
+void AppQuadrants::SetSlotApplet(int slot, int index) {
+  if (slot < 0 || slot >= APPLET_SLOTS || index < 0 || index >= HEMISPHERE_AVAILABLE_APPLETS) return;
+  OpenAppPage(APP_PAGE_COUNT); // leaves every layer
+  ExitFullScreen();
+  SwitchToSlot(HEM_SIDE(slot));
+  SetApplet(HEM_SIDE(slot), index);
+}
+
 // Z menu: the same views the button combos open; A/B/X/Y leave them as before
 FLASHMEM
 void AppQuadrants::OpenAppPage(AppPage page) {
@@ -1946,7 +2239,6 @@ void AppQuadrants::OpenAppPage(AppPage page) {
   HS::q_edit = 0;
   HS::midi_edit = 0;
   HS::popup_tick = 0;
-  select_mode = -1;
   isEditing = false;
   ClearEditInputMap();
 
@@ -1970,11 +2262,18 @@ bool AppQuadrants::preset_part_filled(PresetPart part, int slot) const {
   uint64_t data;
   switch (part) {
     case PRESET_ALL:
+    case PRESET_CV:
     case PRESET_APPLETS: return isValidPreset(slot);
     case PRESET_CLOCK:   return PhzConfig::getValue(slot << 11 | CLOCK_DATA_KEY, data);
     case PRESET_AUDIO:   return audio_app.PresetSaved(slot);
     case PRESET_AUDIO_L:
     case PRESET_AUDIO_R: return audio_app.ChainSaved(slot); // one library for both
+#ifdef ENABLE_MIDI_LEARN
+    case PRESET_MIDI_LEARN: {
+      uint64_t slots[OC::MidiLearn::kMaps];
+      return ReadMidiLearn(slot, slots) > 0;
+    }
+#endif
     case PRESET_APPLET_A:
     case PRESET_APPLET_B:
     case PRESET_APPLET_X:
@@ -1988,6 +2287,7 @@ void AppQuadrants::DrawPresetInfo(PresetPart part, int slot, int x, int y, uint3
   const uint16_t preset_key = slot << 11;
   switch (part) {
     case PRESET_ALL:
+    case PRESET_CV:
     case PRESET_APPLETS: {
       const char * const sides[] = { "A ", "B ", "X ", "Y " };
       for (size_t h = 0; h < APPLET_SLOTS; ++h) {
@@ -2033,6 +2333,25 @@ void AppQuadrants::DrawPresetInfo(PresetPart part, int slot, int x, int y, uint3
         if (stereo) gfxPrint(" (st)");
       }
       break;
+#ifdef ENABLE_MIDI_LEARN
+    case PRESET_MIDI_LEARN: {
+      // how many, and their targets: 3 at a time, flipping every 2 seconds
+      uint64_t data[OC::MidiLearn::kMaps];
+      const int n = ReadMidiLearn(slot, data);
+      if (!n) break;
+      char text[20];
+      gfxPrint(x, y + 1, n);
+      gfxPrint(n == 1 ? " command" : " commands");
+      int skip = page / 2 % ((n + 2) / 3) * 3, row = 0;
+      for (int i = 0; i < OC::MidiLearn::kMaps && row < 3; ++i) {
+        if (!data[i] || skip-- > 0) continue;
+        snprintf(text, sizeof(text), "%d ", i + 1);
+        OC::MidiLearn::describe(data[i], text + strlen(text), sizeof(text) - strlen(text));
+        gfxPrint(x, y + 11 + row++ * 10, text);
+      }
+      break;
+    }
+#endif
     default: break;
   }
 }
@@ -2045,6 +2364,8 @@ bool AppQuadrants::SavePresetPart(PresetPart part, int slot) {
     case PRESET_ALL:
       StoreToPreset(slot); // also writes the file and makes it the current preset
       return true;
+    case PRESET_CV: // the same, the slot keeps its audio
+      return store_to_preset(slot, false);
     case PRESET_CLOCK:
       PhzConfig::setValue(preset_key | CLOCK_DATA_KEY, ClockSetup_instance.OnDataRequest());
       PhzConfig::setValue(preset_key | GLOBALS_KEY, ClockSetup_instance.GetGlobals());
@@ -2054,7 +2375,7 @@ bool AppQuadrants::SavePresetPart(PresetPart part, int slot) {
       for (size_t h = 0; h < APPLET_SLOTS; ++h) {
         const int index = active_applet_index[h];
         Pack(ids, PackLocation{h * 8, 8}, HS::appletIds[index]);
-        applet_data[h] = HS::get_applet(index, HEM_SIDE(h))->OnDataRequest();
+        applet_data[h] = StoreApplet(h, PresetBlobs(slot, h));
         PhzConfig::setValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
       }
       PhzConfig::setValue(preset_key | APPLET_METADATA_KEY, ids);
@@ -2067,6 +2388,11 @@ bool AppQuadrants::SavePresetPart(PresetPart part, int slot) {
     case PRESET_AUDIO_R: // from this channel
       audio_app.SaveChain(slot, part == PRESET_AUDIO_L ? LEFT_HEMISPHERE : RIGHT_HEMISPHERE);
       break;
+#ifdef ENABLE_MIDI_LEARN
+    case PRESET_MIDI_LEARN:
+      StoreMidiLearn(slot);
+      break;
+#endif
     case PRESET_APPLET_A:
     case PRESET_APPLET_B:
     case PRESET_APPLET_X:
@@ -2083,7 +2409,7 @@ bool AppQuadrants::SavePresetPart(PresetPart part, int slot) {
         Pack(outputs, PackLocation{o + 24, 8}, HS::frame.clockinskip[c]);
       }
       PhzConfig::setValue(preset_key | LIBRARY_APPLET_KEY, HS::appletIds[index]);
-      PhzConfig::setValue(preset_key | LIBRARY_DATA_KEY, active_applet[pos]->OnDataRequest());
+      PhzConfig::setValue(preset_key | LIBRARY_DATA_KEY, StoreApplet(pos, LibraryBlobs(slot)));
       PhzConfig::setValue(preset_key | LIBRARY_OUTPUTS_KEY, outputs);
       break;
     }
@@ -2105,6 +2431,9 @@ void AppQuadrants::LoadPresetPart(PresetPart part, int slot) {
       // CV and audio, in time with the clock like the preset list
       QueuePresetLoad(slot + AUDIO_MAGIC_OFFSET * 2);
       break;
+    case PRESET_CV:
+      QueuePresetLoad(slot);
+      break;
     case PRESET_CLOCK:
       // partial loads keep the current preset number, so auto-save stays put
       if (PhzConfig::getValue(preset_key | CLOCK_DATA_KEY, data))
@@ -2118,17 +2447,22 @@ void AppQuadrants::LoadPresetPart(PresetPart part, int slot) {
         const int index = HS::get_applet_index_by_id(Unpack(data, PackLocation{h * 8, 8}));
         PhzConfig::getValue(preset_key | (APPLET_L1_DATA_KEY + h), applet_data[h]);
         SetApplet(HEM_SIDE(h), index);
-        HS::get_applet(index, HEM_SIDE(h))->OnDataReceive(applet_data[h]);
+        RecallApplet(h, applet_data[h], PresetBlobs(slot, h));
       }
       break;
     }
     case PRESET_AUDIO:
-      audio_app.LoadPreset(slot);
+      QueuePresetLoad(slot + AUDIO_MAGIC_OFFSET); // in time with the clock
       break;
     case PRESET_AUDIO_L:
     case PRESET_AUDIO_R: // into this channel
       audio_app.LoadChain(slot, part == PRESET_AUDIO_L ? LEFT_HEMISPHERE : RIGHT_HEMISPHERE);
       break;
+#ifdef ENABLE_MIDI_LEARN
+    case PRESET_MIDI_LEARN:
+      LoadMidiLearn(slot);
+      break;
+#endif
     case PRESET_APPLET_A:
     case PRESET_APPLET_B:
     case PRESET_APPLET_X:
@@ -2141,7 +2475,7 @@ void AppQuadrants::LoadPresetPart(PresetPart part, int slot) {
       const bool has_outputs = PhzConfig::getValue(preset_key | LIBRARY_OUTPUTS_KEY, outputs);
       const int index = HS::get_applet_index_by_id(id);
       SetApplet(HEM_SIDE(pos), index);
-      active_applet[pos]->OnDataReceive(settings);
+      RecallApplet(pos, settings, LibraryBlobs(slot));
       if (has_outputs) {
         ForEachChannel(ch) {
           const int c = ch + pos * 2;
@@ -2207,12 +2541,17 @@ void AppQuadrants::GetIOConfig(OC::IOConfig &ioconfig) const
 FLASHMEM void AppQuadrants::HandleAppEvent(OC::AppEvent event) {
     switch (event) {
     case OC::APP_EVENT_RESUME:
+        for (size_t h = 0; h < APPLET_SLOTS; ++h)
+          HemisphereApplet::live[h] = active_applet[h] && IsLive(active_applet_index[h]);
         Resume();
         break;
 
     case OC::APP_EVENT_SCREENSAVER_ON:
+        Suspend();
+        break;
     case OC::APP_EVENT_SUSPEND:
         Suspend();
+        for (auto &live : HemisphereApplet::live) live = false; // other apps use the applets too
         break;
 
     default: break;
@@ -2221,6 +2560,13 @@ FLASHMEM void AppQuadrants::HandleAppEvent(OC::AppEvent event) {
 
 void AppQuadrants::Loop() {
     audio_app.mainloop();
+#ifdef ENABLE_MIDI_LEARN
+    if (load_midi_learn >= 0) {
+      const int slot = load_midi_learn;
+      load_midi_learn = -1;
+      LoadMidiLearn(slot);
+    }
+#endif
 }
 
 FLASHMEM void AppQuadrants::DrawMenu() const {
@@ -2265,7 +2611,6 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
     if (AUDIO_SETUP == view_state && !clock_overlay && !preset_cursor && !config_page) {
       // --- a few combos also work in Audio view...
       if (CheckButtonCombos(event)) {
-        select_mode = -1;
         isEditing = false;
         ClearEditInputMap();
         OC::ui.SetButtonIgnoreMask(event.mask); // ignore release and long-press
@@ -2275,7 +2620,8 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
       // pass thru "normal" buttons to audio subapp
       if ((event.control == OC::CONTROL_BUTTON_L
            || event.control == OC::CONTROL_BUTTON_R)) {
-        audio_app.HandleEncoderButtonEvent(event);
+        const int stage = audio_app.HandleEncoderButtonEvent(event);
+        if (stage >= 0) OpenAudioSwitcher(stage);
         return;
       }
       if (event.control == OC::CONTROL_BUTTON_X
@@ -2316,7 +2662,6 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
         else {
           HS::q_edit = 0;
           HS::popup_tick = 0;
-          select_mode = -1;
         }
 
         OC::ui.SetButtonIgnoreMask(event.mask);
@@ -2335,7 +2680,6 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
         } else {
           HS::midi_edit = 0;
           HS::popup_tick = 0;
-          select_mode = -1;
         }
         OC::ui.SetButtonIgnoreMask(event.mask);
         break;
@@ -2357,7 +2701,6 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
         event.control == OC::CONTROL_BUTTON_Y)
       {
           if (CheckButtonCombos(event)) {
-            select_mode = -1;
             isEditing = false;
             ClearEditInputMap();
             OC::ui.SetButtonIgnoreMask(event.mask); // ignore release and long-press
@@ -2475,7 +2818,8 @@ void AppQuadrants::StoreToPreset(int id) {
 FLASHMEM
 void AppQuadrants::LoadFromPreset(int id) {
   if (id >= AUDIO_MAGIC_OFFSET * 2 && id - AUDIO_MAGIC_OFFSET * 2 < QUAD_PRESET_COUNT) {
-    // load both
+    // load both, and MIDI Learn; at power-on it stays as it was left
+    if (preset_id >= 0) load_midi_learn = id - AUDIO_MAGIC_OFFSET * 2;
     load_audio(id - AUDIO_MAGIC_OFFSET * 2);
     load_from_preset(id - AUDIO_MAGIC_OFFSET * 2);
     return;

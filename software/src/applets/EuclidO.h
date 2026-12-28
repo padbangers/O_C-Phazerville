@@ -181,6 +181,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(param_cursor_, 2)) return; // from MIDI Learn
         enum {
             FILLS_PARAM = 0,
             ROTATION_PARAM = 1,

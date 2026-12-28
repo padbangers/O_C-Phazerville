@@ -61,6 +61,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+      if (TakeCursor(cursor, 1)) return; // from MIDI Learn
       if (cursor)
         HS::clock_m.SetMultiply(HS::clock_m.GetMultiply(io_offset) + direction, io_offset);
       else

@@ -56,6 +56,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(cursor, 2)) return; // from MIDI Learn
         if (cursor == 1) {
             low += (64 * direction);
             low = constrain(low, 64, high - 64);

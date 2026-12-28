@@ -69,6 +69,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(cursor, 4)) return; // from MIDI Learn
         // Update end_step
         if (cursor == 4) {
             end_step = constrain(end_step + direction, 0, 15);

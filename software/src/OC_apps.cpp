@@ -268,6 +268,36 @@ FLASHMEM void SaveAppData() {
   APPS_SERIAL_PRINTLN("Saved app settings in page_index %d", app_data_storage.page_index());
 }
 
+// The saved settings of the full screen apps live in the EEPROM. As a file they
+// can go into a backup: signature, size, data.
+static const char kAppDataSignature[4] = { 'P', 'Z', 'A', '4' }; // 4 = AppData::FOURCC version
+FLASHMEM bool ExportAppData(FS &fs, const char *filename) {
+  fs.remove(filename);
+  if (!app_data_storage.Load(app_data)) return true; // nothing saved yet
+  File file = fs.open(filename, FILE_WRITE_BEGIN);
+  if (!file) return false;
+  const uint32_t used = min(app_data.used, sizeof(app_data.data));
+  const size_t written = file.write((const uint8_t *)kAppDataSignature, 4)
+                       + file.write((const uint8_t *)&used, 4) + file.write(app_data.data, used);
+  file.close();
+  return written == 8 + used;
+}
+// Takes effect with the next start
+FLASHMEM bool ImportAppData(FS &fs, const char *filename) {
+  File file = fs.open(filename);
+  if (!file) return false;
+  char signature[4];
+  uint32_t used = 0;
+  const bool ok = file.read((uint8_t *)signature, 4) == 4 && !memcmp(signature, kAppDataSignature, 4)
+    && file.read((uint8_t *)&used, 4) == 4 && used <= sizeof(app_data.data) && file.size() == 8 + used
+    && size_t(file.read(app_data.data, used)) == used;
+  file.close();
+  if (!ok) return false;
+  app_data.used = used;
+  app_data_storage.Save(app_data);
+  return true;
+}
+
 // Apply a serialized chunk stream to the live apps (per-chunk validated).
 FLASHMEM void ApplyAppData(const AppData &in) {
   APPS_SERIAL_PRINTLN("Restoring app data, used=%u", in.used);

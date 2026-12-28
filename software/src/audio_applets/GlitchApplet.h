@@ -226,6 +226,7 @@ public:
 
     void OnEncoderMove(int direction) override {
         if (!EditMode()) {
+            if (TakeCursor(cursor, CURSOR_LENGTH - 1)) return;
             cursor = (Cursor)constrain(cursor + direction, 0, CURSOR_LENGTH - 1);
             int row = cursorToRow(cursor);
             if (row < scroll_top) scroll_top = row;

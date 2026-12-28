@@ -117,6 +117,7 @@ public:
     }
 
     void OnEncoderMove(int direction) {
+        if (TakeCursor(cursor, 1)) return; // from MIDI Learn
         if (cursor == 0) attack = constrain(attack + direction, 0, HEM_ADEG_MAX_VALUE);
         else decay = constrain(decay + direction, 0, HEM_ADEG_MAX_VALUE);
     }
