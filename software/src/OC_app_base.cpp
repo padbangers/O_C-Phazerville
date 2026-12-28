@@ -471,6 +471,24 @@ FLASHMEM __attribute__((noinline)) static void execute(AppBase *app) {
 }
 
 // Returns true if the menu took the event.
+FLASHMEM __attribute__((noinline)) static void leave_all() {
+  if (level == JOB) {
+    if (!Backup::can_cancel()) return;
+    Backup::Stop(); // restarts the module if files were restored
+  }
+#ifdef USB_GAMEPAD
+  gamepad::learning = false;
+#endif
+#ifdef ENABLE_MIDI_LEARN
+  if (MidiLearn::learning() >= 0) MidiLearn::StopLearn();
+  if (level == MIDI_EDIT) midilearn::CloseEdit();
+#endif
+  confirm = false;
+  back_level = CLOSED;
+  close();
+  ui.SetButtonIgnoreMask(); // the release of Z must not toggle the clock
+}
+
 FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const UI::Event &event) {
 #ifdef VOR
   return false; // the M button belongs to VBias there
@@ -501,6 +519,12 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
       return true;
     }
     return false;
+  }
+
+  // Holding Z leaves the menu from anywhere, as Z: Back all the way out
+  if (event.type == UI::EVENT_BUTTON_LONG_PRESS && event.control == CONTROL_BUTTON_Z) {
+    leave_all();
+    return true;
   }
 
   // a long hold ends in a long release instead of a press
