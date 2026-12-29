@@ -112,6 +112,16 @@ public:
     return chord_hold_ & control;
   }
 
+  // How long `control` has been down in ms, debounced; 0 = up, or its release
+  // is ignored. Unlike read_deliberate(), it never runs ahead of the events.
+  inline uint32_t held_ms(UiControl control) const {
+    noInterrupts();
+    const uint32_t ms = (button_down_ & control) && !awaiting_release(control)
+                      ? ticks_ - button_press_time_[__builtin_ctz(control)] : 0;
+    interrupts();
+    return ms;
+  }
+
   inline void encoders_enable_acceleration(bool enable) {
     encoder_left_.enable_acceleration(enable);
     encoder_right_.enable_acceleration(enable);

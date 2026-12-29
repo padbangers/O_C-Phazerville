@@ -178,16 +178,14 @@ static bool want_screensaver = false;
 static Level back_level = CLOSED;
 static int8_t back_cursor = 0;
 static char message[24];
-static uint32_t z_down_ms = 0; // when Z went down, for the hold screen
-constexpr uint32_t HOLD_SCREEN_DELAY_MS = 150; // a quick tap on Z (clock) shows nothing
+constexpr uint32_t HOLD_SCREEN_DELAY_MS = 300; // a tap on Z (clock) shows nothing
 
 // Z held on its own: the hold screen with its shortcuts
 static bool z_hold_screen() {
 #ifdef VOR
   return false; // the M button belongs to VBias there
 #endif
-  return level == CLOSED && ui.read_deliberate(CONTROL_BUTTON_Z)
-      && millis() - z_down_ms >= HOLD_SCREEN_DELAY_MS;
+  return level == CLOSED && ui.held_ms(CONTROL_BUTTON_Z) >= HOLD_SCREEN_DELAY_MS;
 }
 
 static bool available(const AppBase *app, int m) {
@@ -504,7 +502,6 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
     }
     if (event.type == UI::EVENT_BUTTON_DOWN) {
       if (event.control == CONTROL_BUTTON_Z) {
-        z_down_ms = millis();
         main_cursor = 0; // on Apps: Z + right encoder push opens the App Menu as before
       } else if (event.control == CONTROL_BUTTON_X && ui.read_deliberate(CONTROL_BUTTON_Z)) {
         open_presets();
