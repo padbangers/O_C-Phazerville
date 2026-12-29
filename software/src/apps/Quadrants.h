@@ -2130,16 +2130,17 @@ const char *AppQuadrants::copy_item_name(CopyKind kind, int item) const {
 FLASHMEM
 void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
   if (kind == COPY_APPLETS) {
-    // like the slot list: white letter column, the cursor's letter stays black.
-    // Picking the source: column on the left; picking the target: on the right.
+    // like the slot list: the cursor's letter is white. Picking the source:
+    // column on the left; picking the target: on the right, the source framed.
     const bool target = source >= 0;
     for (int h = 0; h < int(APPLET_SLOTS); ++h) {
       const int y = 12 + h * 10;
       gfxPrint(target ? 117 : 5, y + 1, copy_item_name(kind, h));
       gfxPrint(target ? 3 : 20, y + 1, HS::get_applet_name(active_applet_index[h]));
-      if (h != cursor) graphics.invertRect(target ? 112 : 0, y, 16, 10);
-      if (h == source) gfxFrame(target ? 0 : 17, y, 110, 10, true);
+      if (h == cursor) graphics.invertRect(target ? 112 : 0, y, 16, 10);
+      if (h == source) graphics.drawFrame(0, y, 108, 10);
     }
+    graphics.drawVLine(target ? 110 : 17, 12, 39);
     return;
   }
   // audio: 5 stages, L and R side by side; a stereo stage spans both
@@ -2155,7 +2156,7 @@ void AppQuadrants::DrawCopyPanel(CopyKind kind, int cursor, int source) const {
       name[stereo ? 16 : 10] = 0;
       gfxPrint(x + (w - int(strlen(name)) * 6) / 2, y, name);
       if (item == cursor) gfxInvert(x, y - 1, w, 9);
-      if (item == source) gfxFrame(x, y - 1, w, 9, true);
+      if (item == source) graphics.drawFrame(x, y - 1, w, 9);
     }
     if (!stereo) gfxDottedLine(63, y - 1, 63, y + 7, 2); // between L and R
   }

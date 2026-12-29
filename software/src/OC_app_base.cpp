@@ -850,8 +850,8 @@ FLASHMEM __attribute__((noinline)) static void DrawCopy(const AppBase *app) {
 
 // The slots with what they hold, for Load, Save and Delete
 FLASHMEM __attribute__((noinline)) static void DrawSlots(const AppBase *app, AppBase::PresetPart part, bool filled) {
-  // white column, the selected slot stays black and joins its contents;
-  // with one line per slot the selected line is white, as in the menus
+  // The selection is white, as in the menus: the slot's letter, with a line
+  // between the slots and the contents, or the whole line with one per slot
   const bool one_line = app->preset_part_one_line(part);
   const int first = constrain(cursor - 1, 0, AppBase::kPresetSlots - 4);
   for (int r = 0; r < 4; ++r) {
@@ -863,13 +863,14 @@ FLASHMEM __attribute__((noinline)) static void DrawSlots(const AppBase *app, App
       else
         gfxPrint(20, y + 1, FL("(empty)"));
     }
-    if (!one_line && i != cursor) graphics.invertRect(0, y, 16, 10);
+    if (!one_line && i == cursor) graphics.invertRect(0, y, 16, 10);
   }
   DrawScrollbar(first, AppBase::kPresetSlots - 4);
   if (one_line) { // the contents are drawn; the title tells where they go
     graphics.invertRect(0, 11 + (cursor - first) * 10, 124, 10);
     return;
   }
+  graphics.drawVLine(17, 11, 40);
   if (filled) app->DrawPresetInfo(part, cursor, 20, 11, millis() / 1000);
   else gfxPrint(20, 27, FL("(empty)"));
 }

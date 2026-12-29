@@ -96,8 +96,12 @@ FLASHMEM __attribute__((noinline)) static void DrawPage(const AppBase *app) {
 
   for (int r = 0; r < ROWS && i >= 0; ++r, i = find(app, i + 1, 1))
     gfxPrint(5, 12 + r * 10, HS::get_applet_name(HS::get_applet_by_name(i)));
-  graphics.invertRect(0, 11 + row * 10, pick_slot ? 108 : 124, 10);
-  if (pick_slot) { // the picked slot is white
+  // White is what the right encoder turns: with the slots open the applet
+  // only keeps a frame
+  if (!pick_slot) {
+    graphics.invertRect(0, 11 + row * 10, 124, 10);
+  } else {
+    graphics.drawFrame(0, 11 + row * 10, 108, 10);
     static_assert(ROWS == SLOTS, "every slot has its row");
     char text[2] = "";
     for (int s = 0; s < SLOTS; ++s) {
