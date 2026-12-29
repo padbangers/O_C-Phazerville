@@ -207,7 +207,7 @@ public:
   virtual void DrawCopyOptions(CopyKind, int /*cursor*/) const { } // same panel
   virtual bool CopyItem(CopyKind, int /*from*/, int /*to*/, int /*option*/) { return false; }
 
-  // Z menu: pages of the app it can open, listed under Device Configs.
+  // Z menu: pages of the app it can open, listed in its main menu.
   enum AppPage : uint8_t {
     PAGE_GENERAL, PAGE_INPUTS,
     PAGE_CLOCK, PAGE_AUDIO, PAGE_OVERVIEW,
