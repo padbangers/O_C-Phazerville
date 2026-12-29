@@ -1,8 +1,8 @@
 // Applet Switcher page of the Z menu, part of OC_app_base.cpp.
 // The left encoder picks the category, the right one the applet, sorted by name.
-// Pushing the right one opens the slots A B X Y at the right, where it picks one;
-// pushed again, it is back in the list. Y opens the info pages about the applet.
-// B loads, and asks first.
+// B, or pushing the right one, asks where to: the slots A B X Y open at the
+// right, the right encoder picks one, and B again loads.
+// Y opens the info pages about the applet.
 namespace applets {
 
 constexpr int SLOTS = 4;
@@ -11,7 +11,6 @@ constexpr int ROWS = 4;
 static int16_t cursor = 0; // applet index
 static int8_t slot = 0;
 static bool show_info = false;
-static bool pick_slot = false; // the slots are open
 
 // The filter, turned with the left encoder: 0 = All, then the bits of
 // HS::AppletCategory
@@ -66,7 +65,7 @@ FLASHMEM __attribute__((noinline)) static void Open(const AppBase *app, int s) {
   slot = constrain(s, 0, SLOTS - 1);
   cursor = picked = app->applet_in_slot(slot);
   category = 0;
-  show_info = pick_slot = false;
+  show_info = false;
   confirm = false;
 }
 
@@ -76,11 +75,10 @@ FLASHMEM __attribute__((noinline)) static void DrawPage(const AppBase *app) {
     char title[13];
     snprintf(title, sizeof(title), FL("Load into %c?"), FL("ABXY")[slot]);
     gfxPrint(1, 1, title);
-    DrawFrame(FL("B:Yes"), FL("Z: Cancel"));
+    DrawFrame(FL("B:Yes"), FL("Z: Cancel"), FL("R: Slot"));
   } else {
     DrawModeHeader(HS::get_category_name(category));
-    DrawFrame(FL("B:Load"), direct && !pick_slot ? FL("Z: Exit") : FL("Z: Back"),
-              pick_slot ? FL("R: List") : FL("R:Slot Y:Info"));
+    DrawFrame(FL("B:Load"), direct ? FL("Z: Exit") : FL("Z: Back"), FL("Y: Info"));
   }
 
   int count = 0, before = 0;
@@ -98,7 +96,7 @@ FLASHMEM __attribute__((noinline)) static void DrawPage(const AppBase *app) {
     gfxPrint(5, 12 + r * 10, HS::get_applet_name(HS::get_applet_by_name(i)));
   // White is what the right encoder turns: with the slots open the applet
   // only keeps a frame
-  if (!pick_slot) {
+  if (!confirm) {
     graphics.invertRect(0, 11 + row * 10, 124, 10);
   } else {
     graphics.drawFrame(0, 11 + row * 10, 108, 10);

@@ -633,33 +633,29 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
 #ifndef NO_HEMISPHERE
   if (level == APPLETS) {
     if (confirm) {
+      if (event.type == UI::EVENT_ENCODER && event.control == CONTROL_ENCODER_R) applets::TurnSlot(event.value);
       if (z_pressed) confirm = false;
       if (!b_pressed) return true;
       confirm = false;
       close();
       if (applets::cursor != app->applet_in_slot(applets::slot)) app->SetSlotApplet(applets::slot, applets::cursor);
       popup(FL("Loaded into %c!"), FL("ABXY")[applets::slot]);
+    } else if (b_pressed || (pressed && event.control == CONTROL_BUTTON_R)) {
+      applets::show_info = false; // the slots are beside the list
+      confirm = true;
     } else if (applets::show_info) {
       if (z_pressed) applets::show_info = false;
-      else if (b_pressed) confirm = true;
       else if (pressed && event.control == CONTROL_BUTTON_Y) info::Turn();
     } else if (event.type == UI::EVENT_ENCODER) {
       // with X or Y still held from opening it, both encoders scroll
       if (event.mask & (CONTROL_BUTTON_X | CONTROL_BUTTON_Y)) applets::Scroll(app, event.value);
-      else if (applets::pick_slot) applets::TurnSlot(event.control == CONTROL_ENCODER_L ? 0 : event.value);
       else if (event.control == CONTROL_ENCODER_L) applets::TurnCategory(app, event.value > 0 ? 1 : -1);
       else applets::Scroll(app, event.value);
-    } else if (pressed && event.control == CONTROL_BUTTON_R) {
-      applets::pick_slot = !applets::pick_slot;
     } else if (pressed && event.control == CONTROL_BUTTON_Y) {
       info::Open(app, applets::cursor, applets::slot, -1);
       applets::show_info = true;
-    } else if (z_pressed && applets::pick_slot) {
-      applets::pick_slot = false;
     } else if (z_pressed) {
       level = direct ? CLOSED : MAIN;
-    } else if (b_pressed) {
-      confirm = true;
     }
     return true;
   }

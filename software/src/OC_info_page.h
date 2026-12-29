@@ -7,7 +7,7 @@ enum Page : uint8_t { ABOUT, SCREEN, JACKS, PAGE_COUNT };
 
 static uint8_t page = ABOUT;
 static int16_t applet = 0;  // index
-static int8_t position = 0; // 0-3 = A B X Y, where it would be loaded
+static int8_t position = 0; // 0-3 = A B X Y, where a preset would be loaded
 static int8_t library = -1; // the preset slot it comes from, -1 = none
 static const uint8_t *screen = nullptr;
 static DMAMEM char about[4][22];
@@ -39,32 +39,29 @@ FLASHMEM __attribute__((noinline)) static void DrawJacks() {
 }
 
 // The applet as it looks on its half of the screen, the rest beside it
-FLASHMEM __attribute__((noinline)) static void DrawScreen(const char *b, const char *z, const char *into) {
+FLASHMEM __attribute__((noinline)) static void DrawScreen() {
   char line[12];
   for (int p = 0; p < 8; ++p) graphics.drawBitmap8(0, p * 8, 64, screen + p * 128);
   graphics.drawVLinePattern(65, 0, 64, 0x55);
-  print_right(1, b);
+  print_right(1, FL("B:Load"));
   graphics.drawHLine(67, 9, 61);
   if (library >= 0) {
     snprintf(line, sizeof(line), FL("Slot %c"), Strings::capital_letters[library][0]);
     gfxPrint(69, 13, line);
+    snprintf(line, sizeof(line), FL("into %c"), FL("ABXY")[position & 3]);
+    gfxPrint(69, 23, line);
   }
-  gfxPrint(69, library >= 0 ? 23 : 13, into);
-  if (!confirm) gfxPrint(69, 41, FL("Y: I/O"));
+  gfxPrint(69, 41, FL("Y: I/O"));
   graphics.drawHLine(67, 52, 61);
-  gfxPrint(69, 55, z);
+  gfxPrint(69, 55, FL("Z: Back"));
 }
 
 FLASHMEM __attribute__((noinline)) static void Draw() {
-  const char *b = confirm ? FL("B:Yes") : FL("B:Load");
-  const char *z = confirm ? FL("Z: Cancel") : FL("Z: Back");
-  char into[8];
-  snprintf(into, sizeof(into), FL("into %c"), FL("ABXY")[position & 3]);
-  if (page == SCREEN && screen) return DrawScreen(b, z, into);
+  if (page == SCREEN && screen) return DrawScreen();
 
   gfxPrint(1, 1, HS::get_applet_name(applet));
   const char *next = page == ABOUT ? FL("Y: Preview") : page == SCREEN ? FL("Y: I/O") : FL("Y: Info");
-  DrawFrame(b, z, confirm ? into : next);
+  DrawFrame(FL("B:Load"), FL("Z: Back"), next);
   if (page == JACKS) {
     DrawJacks();
   } else if (page == SCREEN) {
