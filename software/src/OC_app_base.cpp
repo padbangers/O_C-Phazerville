@@ -806,9 +806,10 @@ FLASHMEM __attribute__((noinline)) static void DrawList(const AppBase *app) {
     const int i = first + r, id = lines[i], y = 11 + r * 10;
     if (id & HEADING) {
       const char *name = filter_names[id & ~HEADING];
-      const int x = 6 + strlen(name) * 6;
-      gfxPrint(2, y + 1, name);
-      graphics.drawHLine(x, y + 5, 122 - x);
+      const int w = strlen(name) * 6, x = 62 - w / 2; // centered, a line on both sides
+      gfxPrint(x, y + 1, name);
+      graphics.drawHLine(2, y + 5, x - 6);
+      graphics.drawHLine(x + w + 3, y + 5, x - 6);
       continue;
     }
     if (lv == STORAGE) {
