@@ -221,7 +221,8 @@ public:
   // goes back to the Z menu if it was opened from there; not on the Clock
   // Setup, where Z stays start/stop.
   virtual int open_app_page() const { return -1; }
-  virtual void CloseAppPage() { }
+  // False if it only went a step back within the page.
+  virtual bool CloseAppPage() { return true; }
   // Z in the App Menu: back to the Z menu if it was opened from there
   static void BackFromAppMenu();
   bool io_menu_available() const { return io_settings_allowed(); }

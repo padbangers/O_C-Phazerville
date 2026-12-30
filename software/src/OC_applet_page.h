@@ -92,8 +92,11 @@ FLASHMEM __attribute__((noinline)) static void DrawPage(const AppBase *app) {
   int i = at;
   for (int back = row; back > 0; --back) i = find(app, i - 1, -1);
 
-  for (int r = 0; r < ROWS && i >= 0; ++r, i = find(app, i + 1, 1))
-    gfxPrint(5, 12 + r * 10, HS::get_applet_name(HS::get_applet_by_name(i)));
+  for (int r = 0; r < ROWS && i >= 0; ++r, i = find(app, i + 1, 1)) {
+    const int index = HS::get_applet_by_name(i);
+    gfxIcon(2, 12 + r * 10, HS::get_applet_icon(index));
+    gfxPrint(13, 12 + r * 10, HS::get_applet_name(index));
+  }
   // White is what the right encoder turns: with the slots open the applet
   // only keeps a frame
   if (!confirm) {

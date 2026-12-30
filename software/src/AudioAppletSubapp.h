@@ -2,6 +2,7 @@
 
 #include "AudioIO.h"
 #include "HemisphereAudioApplet.h"
+#include "OC_backup.h" // FL()
 #include "OC_ui.h"
 #include "PhzConfig.h"
 #include "elapsedMillis.h"
@@ -70,6 +71,8 @@ public:
   }
 
   FLASHMEM void ReInit() {
+    CloseMenu();
+    SetBypassed(0);
     stereo |= 1;
     for (size_t slot = 0; slot < Slots; slot++) {
       // reset to defaults here
@@ -135,6 +138,7 @@ public:
 
   FLASHMEM void View() {
     gfxDottedLine(0, 0, 127, 0);
+    if (menu != MENU_CLOSED) return DrawMenu();
 
     const bool forcemenu = state[0] != EDIT_APPLET && state[1] != EDIT_APPLET;
 
@@ -182,12 +186,12 @@ public:
     if (event.type == UI::EVENT_BUTTON_PRESS) {
       switch (event.control) {
         case OC::CONTROL_BUTTON_A:
-          if (MOVE_CURSOR == state[0]) { copy_src = -1; return true; }
+          if (MOVE_CURSOR == state[0]) return true;
           state[0] = MOVE_CURSOR;
           menutimer[0] = 0;
           break;
         case OC::CONTROL_BUTTON_B:
-          if (MOVE_CURSOR == state[1]) { copy_src = -1; return true; }
+          if (MOVE_CURSOR == state[1]) return true;
           state[1] = MOVE_CURSOR;
           menutimer[1] = 0;
           break;
@@ -230,46 +234,43 @@ public:
     AudioInterrupts();
   }
 
-  void Copy(HEM_SIDE side) {
-    const int c = cursor[side];
-    copy_src = c + side * Slots;
-  }
-  // Copies the applet and its settings of one stage to another stage of the
-  // same kind (mono or stereo). Returns false if nothing was copied.
-  FLASHMEM bool CopyStage(HEM_SIDE from_side, size_t from, HEM_SIDE to_side, size_t to) {
+  // Copies, moves or swaps the applets of two stages of the same kind (mono or
+  // stereo), with their settings and bypass. Returns false if nothing was done.
+  // The caller redirects the blobs of the applets (HarmOsc) to a scratch area.
+  enum StageOp : uint8_t { STAGE_COPY, STAGE_MOVE, STAGE_SWAP };
+  FLASHMEM bool TransferStage(StageOp op, HEM_SIDE from_side, size_t from, HEM_SIDE to_side, size_t to) {
     if (from >= Slots || to >= Slots) return false;
-    const bool s = IsStereo(to);
-    if (s != IsStereo(from)) return false;
-    if (from == to && (s || from_side == to_side)) return false; // same stage
-    array<uint64_t, APPLET_CONFIG_SIZE> data = {0};
-    if (s) {
-      ChangeStereoApplet(to_side, to, selected_stereo_applets[from]);
-      get_selected_stereo_applet(from).OnDataRequest(data);
-      get_selected_stereo_applet(to).OnDataReceive(data);
-    } else {
-      ChangeMonoApplet(to_side, to, selected_mono_applets[from_side][from]);
-      get_selected_mono_applet(from_side, from).OnDataRequest(data);
-      get_selected_mono_applet(to_side, to).OnDataReceive(data);
-    }
+    const bool st = IsStereo(to);
+    if (st != IsStereo(from)) return false;
+    if (from == to && (st || from_side == to_side)) return false; // same stage
+
+    StageSettings source, target;
+    TakeStage(from_side, from, 0, source);
+    if (op == STAGE_SWAP) TakeStage(to_side, to, 1, target); // else empty
+    PutStage(to_side, to, 0, source);
+    if (op != STAGE_COPY) PutStage(from_side, from, 1, target);
     return true;
   }
-  void Paste(HEM_SIDE side) {
-    if (copy_src >= 0 && copy_src < int(Slots * 2)
-        && CopyStage(HEM_SIDE(copy_src >= (int)Slots), copy_src % Slots, side, cursor[side]))
-      HS::PokePopup(HS::MESSAGE_POPUP, "Applet Copied!");
-    copy_src = -1;
+  FLASHMEM bool CopyStage(HEM_SIDE from_side, size_t from, HEM_SIDE to_side, size_t to) {
+    return TransferStage(STAGE_COPY, from_side, from, to_side, to);
   }
+
+  // --- Bypass: what comes into the stage goes on to the next one. The applet
+  // keeps running and keeps its settings.
+  bool IsBypassed(HEM_SIDE side, size_t slot) const {
+    return (bypassed >> bypass_bit(side, slot, IsStereo(slot))) & 1;
+  }
+  FLASHMEM void SetBypass(HEM_SIDE side, size_t slot, bool on) {
+    const uint32_t bit = 1u << bypass_bit(side, slot, IsStereo(slot));
+    SetBypassed(on ? bypassed | bit : bypassed & ~bit);
+  }
+
   // for the Copy page of the Save/Load menu
   bool StageIsStereo(size_t slot) { return IsStereo(slot); }
   const char *StageName(HEM_SIDE side, size_t slot) {
     return IsStereo(slot) ? stereo_applets.getName(selected_stereo_applets[slot])
                           : mono_applets.getName(selected_mono_applets[side][slot]);
   }
-  void Reset(HEM_SIDE side) {
-    const int c = cursor[side];
-    // TODO
-  }
-
   // Returns the stage (L1 R1 L2 R2 ... = 0 1 2 3 ...) to pick an applet for, or -1
   FLASHMEM int HandleEncoderButtonEvent(const UI::Event& event) {
     const HEM_SIDE side = (event.control == OC::CONTROL_BUTTON_L) ? LEFT_HEMISPHERE : RIGHT_HEMISPHERE;
@@ -280,19 +281,76 @@ public:
         SwapMonoStereo(c);
         event.IgnoreRelease();
       }
-      if (copy_src >= 0) {
-        Paste(side);
-        event.IgnoreRelease();
-      }
     }
     if (event.type == UI::EVENT_BUTTON_PRESS) {
-      if (state[side] == MOVE_CURSOR) return cursor[side] * 2 + side;
+      if (state[side] == MOVE_CURSOR) {
+        // an empty stage gets an applet, any other goes to its settings
+        if (IsEmpty(side, cursor[side])) return cursor[side] * 2 + side;
+        state[side] = EDIT_APPLET;
+        menutimer[side] = 0;
+        return -1;
+      }
       get_selected_applet(side).OnButtonPress();
     }
-    if (event.type == UI::EVENT_BUTTON_LONG_PRESS) {
-      if (state[side] != EDIT_APPLET) {
-        Copy(side);
-        // TODO: submenu? Reset to defaults?
+    if (event.type == UI::EVENT_BUTTON_LONG_PRESS
+        && state[side] == MOVE_CURSOR && !IsEmpty(side, cursor[side])) {
+      menu = MENU_OPTIONS;
+      menu_item = 0;
+      menu_stage = cursor[side] * 2 + side;
+    }
+    return -1;
+  }
+
+  // --- Options of a stage: a long push on its encoder. Then either encoder
+  // turns, pushing it or B selects, A, X, Y and Z go a step back.
+  bool MenuOpen() const { return menu != MENU_CLOSED; }
+  void CloseMenu() { menu = MENU_CLOSED; }
+  void MenuBack() { menu = menu == MENU_TARGET ? MENU_OPTIONS : MENU_CLOSED; }
+  FLASHMEM void MenuTurn(int dir) {
+    if (menu == MENU_OPTIONS) menu_item = constrain(menu_item + dir, 0, OPTION_COUNT - 1);
+    if (menu == MENU_TARGET) {
+      const int to = NextTarget(menu_target, dir);
+      if (to >= 0) menu_target = to;
+    }
+  }
+  // Returns the stage to pick an applet for, or -1
+  FLASHMEM int HandleMenuButton(const UI::Event& event) {
+    if (event.type != UI::EVENT_BUTTON_PRESS) return -1;
+    if (event.control != OC::CONTROL_BUTTON_L && event.control != OC::CONTROL_BUTTON_R
+        && event.control != OC::CONTROL_BUTTON_B) {
+      MenuBack();
+      return -1;
+    }
+    const HEM_SIDE side = HEM_SIDE(menu_stage & 1);
+    const int slot = menu_stage / 2;
+    if (menu == MENU_TARGET) {
+      const HEM_SIDE to_side = HEM_SIDE(menu_target & 1);
+      TransferStage(StageOp(menu_item), side, slot, to_side, menu_target / 2);
+      cursor[IsStereo(slot) ? side : to_side] = menu_target / 2;
+      ForEachSide(s) {
+        state[s] = MOVE_CURSOR; // it may have been editing one of the two
+        menutimer[s] = 0;
+      }
+      CloseMenu();
+      return -1;
+    }
+    switch (menu_item) {
+      case OPTION_REPLACE:
+        CloseMenu();
+        return menu_stage;
+      case OPTION_BYPASS:
+        SetBypass(side, slot, !IsBypassed(side, slot));
+        CloseMenu();
+        break;
+      default: { // Copy, Move, Swap
+        int to = NextTarget(menu_stage, 1);
+        if (to < 0) to = NextTarget(menu_stage, -1);
+        if (to < 0) {
+          HS::PokePopup(HS::MESSAGE_POPUP, FL("No other stereo"));
+          break;
+        }
+        menu_target = to;
+        menu = MENU_TARGET;
       }
     }
     return -1;
@@ -309,6 +367,9 @@ public:
   }
   FLASHMEM void PickApplet(HEM_SIDE side, size_t slot, int ix) {
     if (slot >= Slots || !ListedName(IsStereo(slot), ix)) return;
+    CloseMenu();
+    bool st;
+    if (ix != StageApplet(side, slot, st)) SetBypass(side, slot, false); // a new one is there to be heard
     if (IsStereo(slot)) ChangeStereoApplet(side, slot, ix);
     else ChangeMonoApplet(side, slot, ix);
     cursor[side] = slot;
@@ -368,6 +429,7 @@ public:
   }
 
   FLASHMEM void HandleEncoderEvent(HEM_SIDE side, int dir) {
+    if (menu != MENU_CLOSED) return MenuTurn(dir > 0 ? 1 : -1);
     int& c = cursor[side];
     switch (state[side]) {
       case MOVE_CURSOR:
@@ -389,7 +451,8 @@ public:
   }
 
   void ConnectMonoToNext(HEM_SIDE side, size_t slot) {
-    AudioStream_F32& stream = get_selected_mono_applet(side, slot).OutputF32();
+    auto& app = get_selected_mono_applet(side, slot);
+    AudioStream_F32& stream = IsBypassed(side, slot) ? app.InputF32() : app.OutputF32();
     AudioConnection_F32& conn = conns[side][slot];
     conn.disconnect();
     if (slot + 1 < Slots && !IsStereo(slot + 1)) {
@@ -407,7 +470,8 @@ public:
   }
 
   void ConnectStereoToNext(HEM_SIDE side, size_t slot) {
-    AudioStream_F32& stream = get_selected_stereo_applet(slot).OutputF32();
+    auto& app = get_selected_stereo_applet(slot);
+    AudioStream_F32& stream = IsBypassed(side, slot) ? app.InputF32() : app.OutputF32();
     AudioConnection_F32& conn = conns[side][slot];
     conn.disconnect();
     if (slot + 1 < Slots && !IsStereo(slot + 1)) {
@@ -482,7 +546,7 @@ public:
   // --- Chain library (Save/Load menu): one channel's chain per slot, apart
   // from the presets, loadable into either channel. Keys 0x700-0x7FF of a slot.
   enum ChainKeys : uint16_t {
-    CHAIN_FLAGS = 0x700,         // stages holding a stereo applet
+    CHAIN_FLAGS = 0x700,         // stages holding a stereo applet; upper half: bypassed
     CHAIN_MONO = 0x710,          // + stage: mono applet id
     CHAIN_MONO_PARAMS = 0x720,   // + stage * APPLET_CONFIG_SIZE
     CHAIN_STEREO = 0x740,        // + stage: stereo applet id
@@ -510,7 +574,10 @@ public:
     static_assert(CHAIN_MONO_PARAMS + Slots * APPLET_CONFIG_SIZE <= CHAIN_STEREO, "chain keys overlap");
     static_assert(CHAIN_STEREO_PARAMS + Slots * APPLET_CONFIG_SIZE <= 0x800, "chain keys must stay in a slot");
     const uint16_t k = id << 11;
-    PhzConfig::setValue(k | CHAIN_FLAGS, (uint64_t)stereo);
+    uint64_t flags = stereo;
+    for (size_t slot = 0; slot < Slots; ++slot)
+      if (IsBypassed(side, slot)) flags |= 1ull << (BYPASS_SHIFT + slot);
+    PhzConfig::setValue(k | CHAIN_FLAGS, flags);
     for (size_t slot = 0; slot < Slots; ++slot) {
       if (IsStereo(slot)) {
         auto& app = get_selected_stereo_applet(slot);
@@ -527,6 +594,7 @@ public:
     const uint16_t k = id << 11;
     uint64_t flags = 0, data;
     if (!PhzConfig::getValue(k | CHAIN_FLAGS, flags)) return;
+    CloseMenu();
     for (size_t slot = 0; slot < Slots; ++slot) {
       const bool st = (flags >> slot) & 1;
       if (st != IsStereo(slot)) {
@@ -545,6 +613,7 @@ public:
         if (data)
           LoadAppletData(k | (CHAIN_MONO_PARAMS + slot * APPLET_CONFIG_SIZE), get_selected_mono_applet(side, slot), slot);
       }
+      SetBypass(side, slot, (flags >> (BYPASS_SHIFT + slot)) & 1);
     }
   }
 
@@ -556,6 +625,8 @@ public:
     uint64_t oldstereo = stereo;
     PhzConfig::getValue(preset_key | key(MAIN, STEREO_MODE_FLAGS), data);
     stereo = data & 0xFFFFFFFF;
+    const uint32_t bypass = data >> BYPASS_SHIFT; // none in older presets
+    CloseMenu();
 
     for (size_t slot = 0; slot < Slots; ++slot) {
 
@@ -604,6 +675,7 @@ public:
         }
       }
     }
+    SetBypassed(bypass);
   }
 
   FLASHMEM void SavePreset(int id) {
@@ -614,7 +686,8 @@ public:
     // preset id is upper 5 bits - 32 presets per bank
     uint16_t preset_key = id << 11;
 
-    PhzConfig::setValue(preset_key | key(MAIN, STEREO_MODE_FLAGS), (uint64_t)stereo); // bitset
+    // bitsets; older versions only read the lower half
+    PhzConfig::setValue(preset_key | key(MAIN, STEREO_MODE_FLAGS), stereo | (uint64_t)bypassed << BYPASS_SHIFT);
     uint64_t applet_id = 0;
     for (size_t slot = 0; slot < Slots; ++slot) {
       auto& stereo_applet = get_selected_stereo_applet(slot);
@@ -688,7 +761,26 @@ private:
   array<array<int, Slots>, 2> selected_mono_applets;
   array<int, Slots> selected_stereo_applets;
 
-  int copy_src = -1;
+  uint32_t bypassed = 0; // bitset, see bypass_bit
+  static constexpr int BYPASS_SHIFT = 32; // in the saved flags, above stereo
+  static_assert(Slots * 3 <= 32, "bypass flags are 32 bits");
+
+  enum MenuState : uint8_t { MENU_CLOSED, MENU_OPTIONS, MENU_TARGET };
+  enum MenuOption : uint8_t { // the first three as in StageOp
+    OPTION_COPY, OPTION_MOVE, OPTION_SWAP, OPTION_REPLACE, OPTION_BYPASS, OPTION_COUNT
+  };
+  static_assert(int(OPTION_COPY) == STAGE_COPY && int(OPTION_MOVE) == STAGE_MOVE && int(OPTION_SWAP) == STAGE_SWAP);
+  MenuState menu = MENU_CLOSED;
+  int8_t menu_item = 0;
+  int8_t menu_stage = 0;  // L1 R1 L2 R2 ..., a stereo stage from either side
+  int8_t menu_target = 0; // same, a stereo stage as its left one
+
+  // A stage's applet, settings and bypass on the way to another stage
+  struct StageSettings {
+    int applet = 0;
+    bool bypass = false;
+    array<uint64_t, APPLET_CONFIG_SIZE> data = {0};
+  };
 
   array<array<AudioConnection_F32, Slots + 1>, 2> conns;
   array<array<AudioAnalyzePeakF32, Slots + 1>, 2> peaks;
@@ -782,35 +874,132 @@ private:
     }
   }
 
+  // a stereo stage and the two mono ones below it are bypassed on their own
+  static constexpr size_t bypass_bit(HEM_SIDE side, size_t slot, bool st) {
+    return st ? Slots * 2 + slot : side * Slots + slot;
+  }
+  FLASHMEM void SetBypassed(uint32_t flags) {
+    if (flags == bypassed) return;
+    bypassed = flags;
+    AudioNoInterrupts();
+    for (size_t slot = 0; slot < Slots; ++slot)
+      ForEachSide(side) ConnectSlotToNext(side, slot);
+    AudioInterrupts();
+  }
+
+  bool IsEmpty(HEM_SIDE side, size_t slot) const {
+    return 0 == (IsStereo(slot) ? selected_stereo_applets[slot] : selected_mono_applets[side][slot]);
+  }
+  HemisphereAudioApplet& get_stage(HEM_SIDE side, size_t slot) {
+    return IsStereo(slot) ? get_selected_stereo_applet(slot) : get_selected_mono_applet(side, slot);
+  }
+  // Applets with blobs keep them by slot: `park` = 0 or 1 is one of two slots
+  // that don't exist, so that two stages on their way don't mix them up.
+  FLASHMEM void TakeStage(HEM_SIDE side, size_t slot, int park, StageSettings &s) {
+    auto& app = get_stage(side, slot);
+    s.applet = IsStereo(slot) ? selected_stereo_applets[slot] : selected_mono_applets[side][slot];
+    s.bypass = IsBypassed(side, slot);
+    app.SetSlot(Slots + park);
+    app.OnDataRequest(s.data);
+    app.SetSlot(slot);
+  }
+  FLASHMEM void PutStage(HEM_SIDE side, size_t slot, int park, const StageSettings &s) {
+    if (IsStereo(slot)) ChangeStereoApplet(side, slot, s.applet);
+    else ChangeMonoApplet(side, slot, s.applet);
+    if (s.applet) {
+      auto& app = get_stage(side, slot);
+      app.SetSlot(Slots + park);
+      app.OnDataReceive(s.data);
+      app.SetSlot(slot);
+    }
+    SetBypass(side, slot, s.bypass);
+  }
+
+  // The next stage from one on that the picked one can go to, or -1
+  FLASHMEM int NextTarget(int stage, int dir) const {
+    const bool st = IsStereo(menu_stage / 2);
+    for (int i = stage + dir; i >= 0 && i < int(Slots * 2); i += dir) {
+      if (IsStereo(i / 2) != st || (st && (i & 1))) continue;
+      if (i == menu_stage || (st && i / 2 == menu_stage / 2)) continue;
+      return i;
+    }
+    return -1;
+  }
+
+  // a line through the name of a bypassed one
+  FLASHMEM void print_stage(HEM_SIDE side, int slot, int x, int y) {
+    const char* name = StageName(side, slot);
+    gfxPrint(x, y, name);
+    if (IsBypassed(side, slot) && !IsEmpty(side, slot))
+      gfxLine(x - 2, y + 3, x + static_cast<int>(strlen(name)) * 6, y + 3);
+  }
   FLASHMEM void print_applet_line(int slot) {
     const int y = 15 + 10 * slot;
     if (IsStereo(slot)) {
-      const char* name = StageName(LEFT_HEMISPHERE, slot);
-      const int l = static_cast<int>(strlen(name));
-      const bool copied = copy_src >= 0 && slot == int(copy_src % Slots);
+      const int l = static_cast<int>(strlen(StageName(LEFT_HEMISPHERE, slot)));
       if (state[0] != EDIT_APPLET && state[1] != EDIT_APPLET) {
-        gfxPrint(64 - l * 3, y, name);
-        if (copied) { gfxFrame(32, y-1, 64, 10, true); }
+        print_stage(LEFT_HEMISPHERE, slot, 64 - l * 3, y);
       } else {
         ForEachSide(side) {
-          if (state[side] != EDIT_APPLET && cursor[1 - side] != slot) {
-            gfxPrint(64 - (1 - side) * (1 + l * 6), y, name);
-            if (copied) { gfxFrame(64 * side, y-1, 64, 10, true); }
-          }
+          if (state[side] != EDIT_APPLET && cursor[1 - side] != slot)
+            print_stage(side, slot, 64 - (1 - side) * (1 + l * 6), y);
         }
       }
     } else {
       ForEachSide(side) {
-        if (state[side] != EDIT_APPLET) {
-          const char* name = StageName(side, slot);
-          const int l = static_cast<int>(strlen(name));
-          const bool copied = int(slot + Slots * side) == copy_src;
-          gfxPrint(8 + side * (110 - l * 6), y, name);
-          // dotted frame for applet Copy
-          if (copied) { gfxFrame(64 * side, y-1, 64, 10, true); }
-        }
+        if (state[side] != EDIT_APPLET) print_side(side, slot);
       }
     }
+  }
+  FLASHMEM void print_side(HEM_SIDE side, int slot) {
+    const int l = static_cast<int>(strlen(StageName(side, slot)));
+    print_stage(side, slot, 8 + side * (110 - l * 6), 15 + 10 * slot);
+  }
+
+  FLASHMEM static void stage_label(char (&text)[4], int stage, bool st) {
+    snprintf(text, sizeof(text), st ? FL("St%d") : (stage & 1) ? FL("R%d") : FL("L%d"), (stage / 2 + 1) % 10);
+  }
+  // White is what the encoder turns, a frame what was picked before
+  FLASHMEM void DrawMenu() {
+    const HEM_SIDE side = HEM_SIDE(menu_stage & 1);
+    const int slot = menu_stage / 2;
+    const bool st = IsStereo(slot);
+    if (menu == MENU_TARGET) {
+      char text[22], from[4], to[4];
+      stage_label(from, menu_stage, st);
+      stage_label(to, menu_target, st);
+      snprintf(text, sizeof(text), menu_item == OPTION_COPY ? FL("Copy %s to %s")
+        : menu_item == OPTION_MOVE ? FL("Move %s to %s") : FL("Swap %s with %s"), from, to);
+      gfxPrint(1, 2, text);
+      for (int i = 0; i < int(Slots); ++i) {
+        if (IsStereo(i)) print_stage(LEFT_HEMISPHERE, i, 64 - int(strlen(StageName(LEFT_HEMISPHERE, i))) * 3, 15 + 10 * i);
+        else ForEachSide(s) print_side(s, i);
+      }
+      const int w = st ? 128 : 64;
+      gfxFrame(st ? 0 : 64 * side, 14 + 10 * slot, w, 10);
+      gfxInvert(st ? 0 : 64 * (menu_target & 1), 14 + 10 * (menu_target / 2), w, 10);
+      return;
+    }
+    // the stages of this side, the options over the other one
+    gfxPos(1, 2);
+    graphics.printf("L (CPU%3d%%", cpu_percent);
+    gfxPos(65, 2);
+    graphics.printf("MEM%3d%%) R", mem_percent);
+    for (int i = 0; i < int(Slots); ++i) print_side(side, i);
+    for (int i = 0; i <= int(Slots); ++i)
+      if (i != slot && i != slot + 1) draw_peak(side, i);
+    gfxIcon(120 * side, slot * 10 + 15, side ? LEFT_ICON : RIGHT_ICON);
+    gfxFrame(64 * side, 14 + 10 * slot, 64, 10);
+
+    const int x = side ? 3 : 69;
+    gfxFrame(x, 11, 56, 53);
+    gfxPrint(x + 5, 13, FL("Copy"));
+    gfxPrint(x + 5, 23, FL("Move"));
+    gfxPrint(x + 5, 33, FL("Swap"));
+    gfxPrint(x + 5, 43, FL("Replace"));
+    gfxPrint(x + 5, 53, FL("Bypass"));
+    if (IsBypassed(side, slot)) gfxIcon(x + 45, 53, CHECK_ICON);
+    gfxInvert(x + 2, 12 + menu_item * 10, 52, 10);
   }
 
   int peak_width(HEM_SIDE side, int slot) {

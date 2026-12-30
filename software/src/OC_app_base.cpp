@@ -502,8 +502,7 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
       back_level = CLOSED; // the page was closed some other way
     if (event.control == CONTROL_BUTTON_Z && z_closes_page(app)
         && (event.type == UI::EVENT_BUTTON_PRESS || event.type == UI::EVENT_BUTTON_LONG_RELEASE)) {
-      app->CloseAppPage(); // instead of the clock
-      back_to_menu();
+      if (app->CloseAppPage()) back_to_menu(); // instead of the clock
       return true;
     }
     if (event.type == UI::EVENT_BUTTON_DOWN) {

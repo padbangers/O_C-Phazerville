@@ -95,7 +95,7 @@ public:
     uint16_t app_pages() const override { return (1 << APP_PAGE_COUNT) - 1; }
     void OpenAppPage(AppPage page) override;
     int open_app_page() const override;
-    void CloseAppPage() override;
+    bool CloseAppPage() override;
 
     FLASHMEM void Start() {
         audio_app.Init();
@@ -2191,6 +2191,7 @@ bool AppQuadrants::CopyItem(CopyKind kind, int from, int to, int option) {
     }
     return true;
   }
+  BlobRedirect blobs(BLOBS_SCRATCH);
   return audio_app.CopyStage(HEM_SIDE(from & 1), from / 2, HEM_SIDE(to & 1), to / 2);
 }
 
@@ -2215,9 +2216,14 @@ int AppQuadrants::open_app_page() const {
 }
 
 FLASHMEM
-void AppQuadrants::CloseAppPage() {
+bool AppQuadrants::CloseAppPage() {
+  if (open_app_page() == PAGE_AUDIO && audio_app.MenuOpen()) {
+    audio_app.MenuBack();
+    return false;
+  }
   OpenAppPage(APP_PAGE_COUNT); // leaves every layer
   if (view_state == AUDIO_SETUP || view_state == OVERVIEW) view_state = APPLETS;
+  return true;
 }
 
 // Applet Switcher: loads it and shows that slot
@@ -2234,6 +2240,7 @@ void AppQuadrants::SetSlotApplet(int slot, int index) {
 FLASHMEM
 void AppQuadrants::OpenAppPage(AppPage page) {
   // leave whatever layer is open
+  audio_app.CloseMenu();
   clock_overlay = false;
   preset_cursor = 0;
   config_page = HIDE_CONFIG;
@@ -2612,9 +2619,21 @@ void AppQuadrants::HandleButtonEvent(const UI::Event &event) {
     if (AUDIO_SETUP == view_state && !clock_overlay && !preset_cursor && !config_page) {
       // --- a few combos also work in Audio view...
       if (CheckButtonCombos(event)) {
+        audio_app.CloseMenu();
         isEditing = false;
         ClearEditInputMap();
         OC::ui.SetButtonIgnoreMask(event.mask); // ignore release and long-press
+        return;
+      }
+
+      // the options of a stage take every button; Z comes in CloseAppPage()
+      if (audio_app.MenuOpen() && event.control != OC::CONTROL_BUTTON_Z) {
+        int stage;
+        {
+          BlobRedirect blobs(BLOBS_SCRATCH);
+          stage = audio_app.HandleMenuButton(event);
+        }
+        if (stage >= 0) OpenAudioSwitcher(stage);
         return;
       }
 
