@@ -305,13 +305,16 @@ public:
   // turns, pushing it or B selects, A, X, Y and Z go a step back.
   bool MenuOpen() const { return menu != MENU_CLOSED; }
   void CloseMenu() { menu = MENU_CLOSED; }
-  void MenuBack() { menu = menu == MENU_TARGET ? MENU_OPTIONS : MENU_CLOSED; }
+  void MenuBack() {
+    menu = menu == MENU_OCCUPIED ? MENU_TARGET : menu == MENU_TARGET ? MENU_OPTIONS : MENU_CLOSED;
+  }
   FLASHMEM void MenuTurn(int dir) {
     if (menu == MENU_OPTIONS) menu_item = constrain(menu_item + dir, 0, OPTION_COUNT - 1);
     if (menu == MENU_TARGET) {
       const int to = NextTarget(menu_target, dir);
       if (to >= 0) menu_target = to;
     }
+    if (menu == MENU_OCCUPIED) menu_swap = dir > 0;
   }
   // Returns the stage to pick an applet for, or -1
   FLASHMEM int HandleMenuButton(const UI::Event& event) {
@@ -323,36 +326,50 @@ public:
     }
     const HEM_SIDE side = HEM_SIDE(menu_stage & 1);
     const int slot = menu_stage / 2;
-    if (menu == MENU_TARGET) {
-      const HEM_SIDE to_side = HEM_SIDE(menu_target & 1);
-      TransferStage(StageOp(menu_item), side, slot, to_side, menu_target / 2);
-      cursor[IsStereo(slot) ? side : to_side] = menu_target / 2;
-      ForEachSide(s) {
-        state[s] = MOVE_CURSOR; // it may have been editing one of the two
-        menutimer[s] = 0;
+    if (menu == MENU_OPTIONS) {
+      switch (menu_item) {
+        case OPTION_CHANGE:
+          CloseMenu();
+          return menu_stage;
+        case OPTION_BYPASS:
+          SetBypass(side, slot, !IsBypassed(side, slot));
+          CloseMenu();
+          break;
+        case OPTION_DELETE:
+          // the other side may have been editing the same stereo stage
+          if (IsStereo(slot) && cursor[1 - side] == slot) state[1 - side] = MOVE_CURSOR;
+          PickApplet(side, slot, 0);
+          break;
+        default: { // Copy, Move
+          int to = NextTarget(menu_stage, 1);
+          if (to < 0) to = NextTarget(menu_stage, -1);
+          if (to < 0) {
+            HS::PokePopup(HS::MESSAGE_POPUP, FL("No other stereo"));
+            break;
+          }
+          menu_target = to;
+          menu = MENU_TARGET;
+        }
       }
-      CloseMenu();
       return -1;
     }
-    switch (menu_item) {
-      case OPTION_REPLACE:
-        CloseMenu();
-        return menu_stage;
-      case OPTION_BYPASS:
-        SetBypass(side, slot, !IsBypassed(side, slot));
-        CloseMenu();
-        break;
-      default: { // Copy, Move, Swap
-        int to = NextTarget(menu_stage, 1);
-        if (to < 0) to = NextTarget(menu_stage, -1);
-        if (to < 0) {
-          HS::PokePopup(HS::MESSAGE_POPUP, FL("No other stereo"));
-          break;
-        }
-        menu_target = to;
-        menu = MENU_TARGET;
-      }
+
+    const HEM_SIDE to_side = HEM_SIDE(menu_target & 1);
+    const int to = menu_target / 2;
+    if (menu == MENU_TARGET && menu_item == OPTION_MOVE && !IsEmpty(to_side, to)) {
+      menu_swap = false;
+      menu = MENU_OCCUPIED; // Replace or Swap?
+      return -1;
     }
+    const StageOp op = menu_item == OPTION_COPY ? STAGE_COPY
+      : (menu == MENU_OCCUPIED && menu_swap) ? STAGE_SWAP : STAGE_MOVE;
+    TransferStage(op, side, slot, to_side, to);
+    cursor[IsStereo(slot) ? side : to_side] = to;
+    ForEachSide(s) {
+      state[s] = MOVE_CURSOR; // it may have been editing one of the two
+      menutimer[s] = 0;
+    }
+    CloseMenu();
     return -1;
   }
 
@@ -765,15 +782,15 @@ private:
   static constexpr int BYPASS_SHIFT = 32; // in the saved flags, above stereo
   static_assert(Slots * 3 <= 32, "bypass flags are 32 bits");
 
-  enum MenuState : uint8_t { MENU_CLOSED, MENU_OPTIONS, MENU_TARGET };
-  enum MenuOption : uint8_t { // the first three as in StageOp
-    OPTION_COPY, OPTION_MOVE, OPTION_SWAP, OPTION_REPLACE, OPTION_BYPASS, OPTION_COUNT
+  enum MenuState : uint8_t { MENU_CLOSED, MENU_OPTIONS, MENU_TARGET, MENU_OCCUPIED };
+  enum MenuOption : uint8_t {
+    OPTION_CHANGE, OPTION_COPY, OPTION_MOVE, OPTION_BYPASS, OPTION_DELETE, OPTION_COUNT
   };
-  static_assert(int(OPTION_COPY) == STAGE_COPY && int(OPTION_MOVE) == STAGE_MOVE && int(OPTION_SWAP) == STAGE_SWAP);
   MenuState menu = MENU_CLOSED;
   int8_t menu_item = 0;
   int8_t menu_stage = 0;  // L1 R1 L2 R2 ..., a stereo stage from either side
   int8_t menu_target = 0; // same, a stereo stage as its left one
+  bool menu_swap = false; // the answer when moving to a filled stage
 
   // A stage's applet, settings and bypass on the way to another stage
   struct StageSettings {
@@ -964,12 +981,12 @@ private:
     const HEM_SIDE side = HEM_SIDE(menu_stage & 1);
     const int slot = menu_stage / 2;
     const bool st = IsStereo(slot);
-    if (menu == MENU_TARGET) {
+    if (menu != MENU_OPTIONS) {
       char text[22], from[4], to[4];
       stage_label(from, menu_stage, st);
       stage_label(to, menu_target, st);
       snprintf(text, sizeof(text), menu_item == OPTION_COPY ? FL("Copy %s to %s")
-        : menu_item == OPTION_MOVE ? FL("Move %s to %s") : FL("Swap %s with %s"), from, to);
+        : menu == MENU_TARGET ? FL("Move %s to %s") : FL("Move %s to %s?"), from, to);
       gfxPrint(1, 2, text);
       for (int i = 0; i < int(Slots); ++i) {
         if (IsStereo(i)) print_stage(LEFT_HEMISPHERE, i, 64 - int(strlen(StageName(LEFT_HEMISPHERE, i))) * 3, 15 + 10 * i);
@@ -977,7 +994,20 @@ private:
       }
       const int w = st ? 128 : 64;
       gfxFrame(st ? 0 : 64 * side, 14 + 10 * slot, w, 10);
-      gfxInvert(st ? 0 : 64 * (menu_target & 1), 14 + 10 * (menu_target / 2), w, 10);
+      if (menu == MENU_TARGET) {
+        gfxInvert(st ? 0 : 64 * (menu_target & 1), 14 + 10 * (menu_target / 2), w, 10);
+        return;
+      }
+      // the target is picked: a frame, and the question below or above it
+      const int t = menu_target / 2;
+      gfxFrame(st ? 0 : 64 * (menu_target & 1), 14 + 10 * t, w, 10);
+      const int bx = st ? 36 : (menu_target & 1) ? 69 : 3;
+      const int by = t < 2 ? 25 + 10 * t : 10 * t - 10;
+      graphics.clearRect(bx - 1, by - 1, 58, 25);
+      gfxFrame(bx, by, 56, 23);
+      gfxPrint(bx + 5, by + 2, FL("Replace"));
+      gfxPrint(bx + 5, by + 12, FL("Swap"));
+      gfxInvert(bx + 2, by + 1 + menu_swap * 10, 52, 10);
       return;
     }
     // the stages of this side, the options over the other one
@@ -991,15 +1021,15 @@ private:
     gfxIcon(120 * side, slot * 10 + 15, side ? LEFT_ICON : RIGHT_ICON);
     gfxFrame(64 * side, 14 + 10 * slot, 64, 10);
 
-    const int x = side ? 3 : 69;
-    gfxFrame(x, 11, 56, 53);
-    gfxPrint(x + 5, 13, FL("Copy"));
-    gfxPrint(x + 5, 23, FL("Move"));
-    gfxPrint(x + 5, 33, FL("Swap"));
-    gfxPrint(x + 5, 43, FL("Replace"));
-    gfxPrint(x + 5, 53, FL("Bypass"));
-    if (IsBypassed(side, slot)) gfxIcon(x + 45, 53, CHECK_ICON);
-    gfxInvert(x + 2, 12 + menu_item * 10, 52, 10);
+    const int x = side ? 2 : 66;
+    gfxFrame(x, 11, 60, 53);
+    gfxPrint(x + 4, 13, FL("Change FX"));
+    gfxPrint(x + 4, 23, FL("Copy"));
+    gfxPrint(x + 4, 33, FL("Move"));
+    gfxPrint(x + 4, 43, FL("Bypass"));
+    if (IsBypassed(side, slot)) gfxIcon(x + 48, 43, CHECK_ICON);
+    gfxPrint(x + 4, 53, FL("Delete"));
+    gfxInvert(x + 2, 12 + menu_item * 10, 56, 10);
   }
 
   int peak_width(HEM_SIDE side, int slot) {

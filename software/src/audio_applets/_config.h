@@ -22,6 +22,7 @@
 // actual applets
 #include "CrosspanApplet.h"
 #include "DelayApplet.h"
+#include "DuckerApplet.h"
 #include "DynamicsApplet.h"
 #include "FilterFolderApplet.h"
 #include "InputApplet.h"
@@ -53,6 +54,8 @@
 //#include "AnimorfApplet.h"
 #include "CloudverbApplet.h"
 #include "LimiterApplet.h"
+#include "SplitterApplet.h"
+#include "SummerApplet.h"
 // #include "VoiceApplet.h"
 #include "BraidsVoiceApplet.h"
 // #include "CoralVoiceApplet.h"
@@ -94,6 +97,7 @@ constexpr Registry mono_applets = Registry<HemisphereAudioApplet, NUM_SLOTS * 2
     , DeclareFancyApplet<DynamicsApplet>
     , DeclareFancyApplet<ThreeBandzApplet>
     , DeclareFancyApplet<LimiterApplet>
+    , DeclareFancyApplet<DuckerApplet>
     , DeclareFancyApplet<TuneTrackerApplet>
     , DeclareFancyApplet<GlitchApplet>
     , DeclareFancyApplet<GritApplet>
@@ -112,10 +116,13 @@ constexpr Registry stereo_applets = Registry<HemisphereAudioApplet, NUM_SLOTS
   , DeclareFancyApplet<UpsampledApplet>
   , DeclareFancyApplet<CrosspanApplet>
   , DeclareFancyApplet<MidSideApplet>
+  , DeclareFancyApplet<SplitterApplet>
+  , DeclareFancyApplet<SummerApplet>
   , DeclareFancyApplet<VcaApplet>
   , DeclareFancyApplet<DynamicsApplet>
   , DeclareFancyApplet<ThreeBandzApplet>
   , DeclareFancyApplet<LimiterApplet>
+  , DeclareFancyApplet<DuckerApplet>
   , DeclareFancyApplet<DelayApplet>
   , DeclareFancyApplet<CloudverbApplet>
   , DeclareFancyApplet<AbyssApplet>

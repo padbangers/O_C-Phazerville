@@ -144,6 +144,7 @@ Within [Quadrants](Quadrants) on ORN8 hardware, there are sound generators and e
 
 * Crosspan
 * Delay - uses PSRAM for longer buffers
+* Ducker - turns the signal down while another one plays (sidechain)
 * Dynamics - gate -> compressor -> gain -> limiter
   - plus 3-Bandz - multiband version of the same
 * FMDrum - small noisy percussion
@@ -158,6 +159,8 @@ Within [Quadrants](Quadrants) on ORN8 hardware, there are sound generators and e
 * Misty - granular effect
 * ModalResonator
 * Osc - standard shapes, with FM and PM
+* Splitter - one signal into both chains
+* Summer - both chains into one signal
 * TuneTracker - monophonic pitch detection, pitch-to-CV
 * Upsampled (from CV)
 * VCA - high-quality, with variable curve

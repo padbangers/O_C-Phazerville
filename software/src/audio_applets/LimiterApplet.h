@@ -21,20 +21,20 @@
 
 #include "../Audio/AudioEffectBrickwallLimiter.h"
 
-static constexpr float limiter_ceiling_values[] = {
+static constexpr float limiter_ceiling_values[] PROGMEM = {
     0.0f, -0.2f, -0.5f, -1.0f, -2.0f, -3.0f, -4.5f, -6.0f, -9.0f, -12.0f, -18.0f
 };
 static constexpr int NUM_LIMITER_CEILINGS = sizeof(limiter_ceiling_values) / sizeof(limiter_ceiling_values[0]);
 
-static constexpr float limiter_release_values[] = {
+static constexpr float limiter_release_values[] PROGMEM = {
     10.0f, 25.0f, 50.0f, 100.0f, 200.0f, 400.0f, 800.0f, 0.0f // 0 = Auto
 };
-static const char* const limiter_release_names[] = {
+static constexpr char limiter_release_names[][6] PROGMEM = {
     " 10ms", " 25ms", " 50ms", "100ms", "200ms", "400ms", "800ms", "Auto "
 };
 static constexpr int NUM_LIMITER_RELEASES = sizeof(limiter_release_values) / sizeof(limiter_release_values[0]);
 
-static const char* const limiter_knee_names[] = {
+static constexpr char limiter_knee_names[][5] PROGMEM = {
     "Hard", "Soft", "Warm"
 };
 
