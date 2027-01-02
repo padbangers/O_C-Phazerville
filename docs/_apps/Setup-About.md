@@ -3,6 +3,19 @@ layout: default
 ---
 # Setup / About / Calibration
 
+### Teensy 4.1: in the Z menu
+With a Z button there is no Setup/About app. Hold Z and turn the encoders: the LEFT one picks the group, the RIGHT one the entry, press it to open.
+
+| Group | Entry | What it does |
+| --- | --- | --- |
+| Device Config | Calibrate | Starts the [calibration](#calibration-routine), and goes back to the app you came from |
+| Device Config | USB Mode | MIDI + Audio, MIDI, or MTP (access to the files). Hold Z while you press A, B or X to keep the choice at power-on |
+| Device Config | Reflash | Asks, then waits for the Teensy Loader. Turn the power off and on to leave it |
+| Device Config | Reset | Asks, then erases all settings and the internal files, and restarts. Presets on the SD card and the calibration stay |
+| Device Config | About | Version and build of the firmware |
+| Screen | Flip Screen | Asks, then turns the screen, the controls and the jacks by 180 degrees, and restarts |
+
+### Other hardware: the Setup/About app
 ![Setup/About Screenshot](images/Setup_About.png)
 
 This screen shows some crucial info about your specific hardware and firmware.
@@ -13,6 +26,8 @@ This screen shows some crucial info about your specific hardware and firmware.
 
 ### Flipped Screen / Controls
 _(new in v1.8.3)_
+_(Teensy 4.1: use Flip Screen in the Z menu)_
+
 Next to "Setup/About" you'll see two arrows in the title bar. Up/Down indicates screen flip; Left/Right indicates controls & IO reversal. To switch it, dual-press the UP+DOWN buttons to toggle. Long-press Right Encoder to return to main menu and it will save; power cycle to take effect.
 
 _Notice:_ The calibration routine is agnostic of screen or I/O flip... DAC A and CV1 are addressed as if in normal module orientation.

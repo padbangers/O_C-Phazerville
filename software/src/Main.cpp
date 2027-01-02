@@ -343,7 +343,7 @@ static inline void watchdog_feed() {
 // watchdog. Feed from a timer for its duration only.
 static IntervalTimer wdog_format_feeder;
 static void watchdog_feed_isr() { watchdog_feed(); }  // ISR: stays in ITCM
-FLASHMEM static void watchdog_feed_during(void (*op)()) {
+FLASHMEM void watchdog_feed_during(void (*op)()) {
   wdog_format_feeder.begin(watchdog_feed_isr, 1000000);  // 1s
   op();
   wdog_format_feeder.end();
@@ -513,6 +513,7 @@ FLASHMEM void setup() {
 #ifdef ENABLE_MIDI_LEARN
   OC::MidiLearn::Load();
 #endif
+  OC::AppBase::LoadFavorites();
   firstrun = !(PhzConfig::load_config(PhzConfig::CONFIG_FILENAME, SD) || PhzConfig::load_config());
   if (firstrun) {
     // GLOBALS.CFG missing/corrupt: try the boot-time backup before the

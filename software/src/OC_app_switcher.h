@@ -53,7 +53,8 @@ public:
   ~AppSwitcher() { }
 
   // returns true if stored settings were restored (false = firstrun/defaults)
-  bool Init(bool reset_settings);
+  // confirmed: erases without asking
+  bool Init(bool reset_settings, bool confirmed = false);
 
   void set_current_app(size_t index);
   inline AppBase *current_app() const { return static_cast<AppBase *>(current_app_.instance); }

@@ -172,6 +172,13 @@ public:
 
   void set_screensaver_timeout(uint32_t seconds);
 
+  // what was pressed meanwhile is not for the page that comes next
+  void DropEvents() {
+    event_queue_.Flush();
+    event_queue_.Poke();
+    SetButtonIgnoreMask();
+  }
+
   void JumpToMenu() {
     jump_to_menu_ = true;
   }

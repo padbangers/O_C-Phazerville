@@ -30,4 +30,4 @@ Other standard 8HP uO_C, After Later uO_C 1U, or full-size 14HP O_C modules shou
 
 As of v1.8.3, flipping the screen/controls is a calibration option. No need for a special "_flipped" build!
 
-In [Setup/About](Setup-About), you'll see two arrows in the title bar. Up/Down indicates screen flip; Left/Right indicates controls & IO reversal. If you need to change either, dual-press the UP+DOWN buttons to cycle through. Return to main menu and it will save; power cycle to take effect.
+On Teensy 4.1, hold Z and open Screen > Flip Screen. Otherwise, in [Setup/About](Setup-About), you'll see two arrows in the title bar. Up/Down indicates screen flip; Left/Right indicates controls & IO reversal. If you need to change either, dual-press the UP+DOWN buttons to cycle through. Return to main menu and it will save; power cycle to take effect.

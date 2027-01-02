@@ -38,11 +38,11 @@ A: In Hemispheres/Quadrants, after pressing the encoder button to _highlight an 
 
 ## Q: How do I calibrate the hardware? <a id='calibration'>
 
-A: See the app [Setup/About](Setup-About)
+A: See [Setup/About](Setup-About). On Teensy 4.1, hold Z and open Device Config > Calibrate; on other hardware, open the Setup/About app.
 
 ## Q: How do I run it upside-down?
 
-A: There's a quick gesture to toggle FLIP mode (A+B or UP+DOWN) right inside the [**Setup / About**](Setup-About) App. After saving, a power cycle is required.
+A: On Teensy 4.1, hold Z and open Screen > Flip Screen. On other hardware, there's a quick gesture to toggle FLIP mode (A+B or UP+DOWN) right inside the [**Setup / About**](Setup-About) App. After saving, a power cycle is required.
 
 <hr>
 
@@ -52,7 +52,7 @@ A: If your encoders don't rotate the way you expect, you can flip the behaviour 
 
 <img src="images/Encoder_direction.png" alt="Edit encoder direction">
 
-After selecting "Calibrate" in Setup / About (short press of LEFT encoder), press either the UP and DOWN buttons to choose your encoder reversal: L, R, both (LR), or neither (normal) — press the RIGHT encoder to accept.
+After selecting "Calibrate" (Teensy 4.1: hold Z, Device Config > Calibrate; otherwise short press of LEFT encoder in Setup / About), press either the UP and DOWN buttons to choose your encoder reversal: L, R, both (LR), or neither (normal) — press the RIGHT encoder to accept.
 
 If you want to use non-default calibration, you will need to scroll through the entire calibration routine to save the encoder reversal setting (rotate LEFT encoder to the last page, press RIGHT encoder to save).
 
@@ -128,7 +128,7 @@ Or, see the [configuration menu](Hemisphere-Quantizer-Setup) to edit all 8 engin
 
 A: Not if you are updating from Phazerville v1.8.1 or later! If so, you can reflash without accessing the button at the back of the module (so long as you have a USB connection)
 
-To do so:
+On Teensy 4.1, hold Z, open Device Config > Reflash, press B for Yes and go on with step 4. Otherwise:
 
 1. Navigate to the Setup / About App
 2. Turn the LEFT encoder — the display should read “Reflash”

@@ -37,6 +37,12 @@
 # define APPS_SERIAL_PRINTLN(...)
 #endif
 
+// Calibrate, USB Mode, Reflash, Reset and About are entries of the Z menu, so
+// the app list does without Setup/About. Without a Z button it stays there.
+#if defined(ARDUINO_TEENSY41) && !defined(VOR)
+#define SETUP_IN_Z_MENU
+#endif
+
 namespace OC {
 
 void draw_save_message(uint8_t c);
@@ -225,6 +231,13 @@ public:
   virtual bool CloseAppPage() { return true; }
   // Z in the App Menu: back to the Z menu if it was opened from there
   static void BackFromAppMenu();
+  // What the Z menu does for the whole module, from the main loop
+  enum SetupAction : uint8_t {
+    SETUP_NONE, SETUP_FLIP, SETUP_CALIBRATE, SETUP_USB_MODE, SETUP_REFLASH, SETUP_RESET,
+    SETUP_CALIBRATED, // the calibration was left
+  };
+  static void RequestSetup(SetupAction action);
+  static void LoadFavorites(); // at power-on
   bool io_menu_available() const { return io_settings_allowed(); }
 
 private:
@@ -250,6 +263,7 @@ protected:
 void draw_save_message(uint8_t c);
 void save_app_data();
 void start_calibration();
+void RunSetup(AppBase::SetupAction action);
 
 template <typename T, typename Traits> class AppBaseImpl : public AppBase {
 public:

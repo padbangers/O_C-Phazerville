@@ -24,6 +24,7 @@
 //
 
 #include "OC_apps.h"
+#include "OC_app_switcher.h"
 #include "OC_global_settings.h"
 #include "OC_io_settings_menu.h"
 #include "OC_calibration.h"
@@ -32,6 +33,7 @@
 #include "OC_backup.h"
 #include "OC_midi_learn.h"
 #include "OC_strings.h"
+#include "PhzConfig.h"
 #include "icons.h"
 
 #ifndef NO_HEMISPHERE
@@ -74,14 +76,15 @@ static IOSettingsMenu io_settings_menu;
 // ---------------------------------------------------------------------------
 namespace zmenu {
 
-// MAIN is shown while Z is held too (CLOSED), with the cursor on App Switcher.
+// MAIN is shown while Z is held too (CLOSED), with the cursor on the first favorite or App Switcher.
 // STORAGE picks where to back up to, JOB does it.
-enum Level : uint8_t { CLOSED, MAIN, LIST, PREVIEW, COPY, BANK, DELETE, STORAGE, JOB, GAMEPAD, MIDI_LIST, MIDI_EDIT, APPLETS, AUDIO };
+enum Level : uint8_t { CLOSED, MAIN, LIST, PREVIEW, COPY, BANK, DELETE, STORAGE, JOB, GAMEPAD, MIDI_LIST, MIDI_EDIT, APPLETS, AUDIO, ASK, ABOUT };
 
-// The filters of the main menu, in the order the left encoder turns them
-enum Filter : uint8_t { F_ALL, F_APPS, F_PRESETS, F_AUDIO, F_MIDI, F_CONFIG, F_BACKUP, F_COUNT };
+// The filters of the main menu, in the order the left encoder turns them.
+// F_FAVS is left out while there are no favorites
+enum Filter : uint8_t { F_FAVS, F_ALL, F_APPS, F_PRESETS, F_AUDIO, F_MIDI, F_CONFIG, F_SCREEN, F_BACKUP, F_COUNT };
 static const char filter_names[F_COUNT][14] PROGMEM = {
-  "All", "Apps", "Presets", "Audio", "MIDI", "Device Config", "Backup"
+  "Favs", "All", "Apps", "Presets", "Audio", "MIDI", "Device Config", "Screen", "Backup"
 };
 enum MainItem : uint8_t {
   M_APPS, M_APPLETS, M_OVERVIEW, M_IO, M_SHOW_HIDE,
@@ -89,7 +92,9 @@ enum MainItem : uint8_t {
   M_AUDIO,
   M_MIDI_LEARN, M_MIDI_MAPS, M_MIDI_ROUTING, M_GAMEPAD,
   M_GENERAL, M_INPUTS, M_CLOCK, M_QUANTIZERS,
-  M_JUMP_LOADS, M_ENCODER_ACCEL, M_SCREENSAVER, M_DEBUG,
+  M_JUMP_LOADS, M_ENCODER_ACCEL, M_DEBUG,
+  M_CALIBRATE, M_USB_MODE, M_REFLASH, M_RESET, M_ABOUT,
+  M_SCREENSAVER, M_FLIP,
   M_BACKUP, M_RESTORE,
   M_COUNT
 };
@@ -98,7 +103,7 @@ enum MainItem : uint8_t {
 struct MenuEntry {
   char name[20];
   char key[4];     // its shortcut, shown behind it
-  uint8_t filters; // bitmask of (1 << Filter), all are in F_ALL, below the heading of the last
+  uint16_t filters; // bitmask of (1 << Filter), all are in F_ALL, below the heading of the last
   uint8_t page;    // the AppPage it opens, or NO_PAGE
 };
 constexpr uint8_t NO_PAGE = 0xFF;
@@ -124,8 +129,14 @@ static const MenuEntry entries[] PROGMEM = {
   { "Quantizers",          "",    1 << F_CONFIG, AppBase::PAGE_QUANTIZERS },
   { "Jump loads",          "",    1 << F_PRESETS | 1 << F_CONFIG, NO_PAGE },
   { "Enc Accel",           "",    1 << F_CONFIG, NO_PAGE },
-  { "Screensaver",         "Z+A", 1 << F_CONFIG, NO_PAGE },
   { "Debug Info",          "",    1 << F_CONFIG, NO_PAGE },
+  { "Calibrate",           "",    1 << F_CONFIG, NO_PAGE },
+  { "USB Mode",            "",    1 << F_CONFIG, NO_PAGE },
+  { "Reflash",             "",    1 << F_CONFIG, NO_PAGE },
+  { "Reset",               "",    1 << F_CONFIG, NO_PAGE },
+  { "About",               "",    1 << F_CONFIG, NO_PAGE },
+  { "Screensaver",         "Z+A", 1 << F_SCREEN, NO_PAGE },
+  { "Flip Screen",         "",    1 << F_SCREEN, NO_PAGE },
   { "Backup",              "",    1 << F_BACKUP, NO_PAGE },
   { "Restore",             "",    1 << F_BACKUP, NO_PAGE },
 };
@@ -189,6 +200,12 @@ static void print_right(int y, const char *text);
 #include "OC_audio_page.h"
 #endif
 static bool want_screensaver = false;
+static uint32_t favorites = 0; // bitmask of (1 << MainItem), marked with Y
+static_assert(M_COUNT <= 32);
+static bool favorites_changed = false;
+static AppBase::SetupAction want_setup = AppBase::SETUP_NONE; // for the main loop
+static uint8_t setup_item = M_COUNT; // what ASK asks for, or was opened last: back to it
+static int8_t setup_filter = F_ALL;
 // a page, App I/O or the App Menu opened from the menu: where Z goes back to
 static Level back_level = CLOSED;
 static int8_t back_cursor = 0;
@@ -268,6 +285,16 @@ FLASHMEM __attribute__((noinline)) static bool entry_shown(const AppBase *app, i
 #ifndef USB_GAMEPAD
     case M_GAMEPAD: return false;
 #endif
+#ifndef SETUP_IN_Z_MENU
+    case M_CALIBRATE:
+    case M_REFLASH:
+    case M_RESET:
+    case M_ABOUT:
+    case M_FLIP: return false;
+#endif
+#if !defined(SETUP_IN_Z_MENU) || !defined(MULTIBOOT)
+    case M_USB_MODE: return false;
+#endif
     default: return true;
   }
 }
@@ -278,7 +305,8 @@ FLASHMEM __attribute__((noinline)) static int list_items(const AppBase *app, Lev
     for (int i = 0; i < ST_COUNT; ++i) ids[n++] = i;
   } else {
     for (int m = 0; m < M_COUNT; ++m) {
-      if (main_filter != F_ALL && !((entries[m].filters >> main_filter) & 1)) continue;
+      const uint32_t in = main_filter == F_FAVS ? favorites >> m : entries[m].filters >> main_filter;
+      if (main_filter != F_ALL && !(in & 1)) continue;
       if (entry_shown(app, m)) ids[n++] = m;
     }
   }
@@ -312,9 +340,62 @@ FLASHMEM __attribute__((noinline)) static void step_filter(const AppBase *app, i
   for (int f = main_filter + dir; f >= 0 && f < F_COUNT; f += dir)
     if (set_filter(app, f)) return;
 }
+FLASHMEM __attribute__((noinline)) static void toggle_favorite(const AppBase *app) {
+  uint8_t ids[MAX_LIST];
+  int n = list_items(app, MAIN, ids) - 1;
+  if (main_cursor < 0 || main_cursor >= n) return;
+  main_picked = ids[main_cursor];
+  favorites ^= 1u << main_picked;
+  favorites_changed = true;
+  if (main_filter != F_FAVS) return;
+  // it is gone from this list: on to the next one, or after the last to All
+  n = list_items(app, MAIN, ids) - 1;
+  if (!n) { set_filter(app, F_ALL); return; }
+  main_cursor = min(int(main_cursor), n - 1);
+  main_picked = ids[main_cursor];
+}
+// In the file by name, so that the entries can be put in another order
+constexpr int FAVORITES_SIZE = M_COUNT * sizeof(MenuEntry::name) + 1;
+FLASHMEM __attribute__((noinline)) static int write_favorites(char *text) {
+  int n = 0;
+  for (int m = 0; m < M_COUNT; ++m) {
+    if (!((favorites >> m) & 1)) continue;
+    for (const char *c = entries[m].name; *c; ++c) text[n++] = *c;
+    text[n++] = '\n';
+  }
+  if (!n) text[n++] = '\n'; // none, but a file
+  return n;
+}
+FLASHMEM __attribute__((noinline)) static void read_favorites(const char *text, int size) {
+  favorites = 0;
+  for (int from = 0, to; from < size; from = to + 1) {
+    for (to = from; to < size && text[to] != '\n'; ++to) { }
+    for (int m = 0; m < M_COUNT; ++m)
+      if (int(strlen(entries[m].name)) == to - from && !memcmp(entries[m].name, text + from, to - from))
+        favorites |= 1u << m;
+  }
+}
 FLASHMEM __attribute__((noinline)) static void open_presets(const AppBase *app) {
   main_picked = M_LOAD;
   set_filter(app, F_PRESETS);
+  level = MAIN;
+}
+
+// Calibrate and the like stop the app: the main loop does them
+FLASHMEM __attribute__((noinline)) static void start_setup(int id) {
+  setup_item = id;
+  setup_filter = main_filter;
+  want_setup = id == M_FLIP ? AppBase::SETUP_FLIP : id == M_CALIBRATE ? AppBase::SETUP_CALIBRATE
+             : id == M_USB_MODE ? AppBase::SETUP_USB_MODE : id == M_REFLASH ? AppBase::SETUP_REFLASH
+             : AppBase::SETUP_RESET;
+  close();
+}
+// Done: the menu comes again on the entry it was started from, if it was
+FLASHMEM __attribute__((noinline)) static void back_from_setup(const AppBase *app) {
+  if (setup_item == M_COUNT) return;
+  main_picked = setup_item;
+  setup_item = M_COUNT;
+  set_filter(app, setup_filter);
   level = MAIN;
 }
 
@@ -356,6 +437,12 @@ FLASHMEM __attribute__((noinline)) static void open_main_item(AppBase *app, int 
     }
     case M_SCREENSAVER: close(); want_screensaver = true; break;
     case M_DEBUG: close(); ui.DebugStats(); break;
+    case M_CALIBRATE:
+    case M_USB_MODE: start_setup(id); break;
+    case M_FLIP:
+    case M_REFLASH:
+    case M_RESET: setup_item = id; level = ASK; break;
+    case M_ABOUT: level = ABOUT; break;
     case M_BACKUP:
     case M_RESTORE: restoring = id == M_RESTORE; storage_cursor = 0; level = STORAGE; break;
     default: break;
@@ -507,9 +594,10 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
     }
     if (event.type == UI::EVENT_BUTTON_DOWN) {
       if (event.control == CONTROL_BUTTON_Z) {
-        // on App Switcher: Z + right encoder push opens it as before
+        // on the favorites, or without any on App Switcher, the first under All
         main_cursor = main_picked = 0;
         main_filter = F_ALL;
+        set_filter(app, F_FAVS); // stays on All if there are none
       } else if (event.control == CONTROL_BUTTON_X && ui.read_deliberate(CONTROL_BUTTON_Z)) {
         open_presets(app);
         ui.SetButtonIgnoreMask(); // the release of Z must not toggle the clock
@@ -544,6 +632,7 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
     else if (pressed && event.control == CONTROL_BUTTON_R) open_entry(app);
     else if (z_pressed) level = level == MAIN ? CLOSED : MAIN;
     else if (level == MAIN && event.type == UI::EVENT_ENCODER) step_filter(app, event.value > 0 ? 1 : -1);
+    else if (level == MAIN && pressed && event.control == CONTROL_BUTTON_Y) toggle_favorite(app);
     else if (level == MAIN && main_filter == F_PRESETS && pressed) { // the shortcuts
       if (event.control == CONTROL_BUTTON_A) open_main_item(app, M_LOAD);
       else if (event.control == CONTROL_BUTTON_B) open_main_item(app, M_SAVE);
@@ -560,6 +649,12 @@ FLASHMEM __attribute__((noinline)) static bool HandleEvent(AppBase *app, const U
     return true;
   }
 #endif
+
+  if (level == ASK || level == ABOUT) {
+    if (z_pressed) level = MAIN;
+    else if (b_pressed && level == ASK) start_setup(setup_item);
+    return true;
+  }
 
   if (level == BANK) {
     if (turned) bank_cursor = constrain(bank_cursor + turned, 0, 99);
@@ -780,7 +875,7 @@ FLASHMEM __attribute__((noinline)) static void DrawList(const AppBase *app) {
   if (lv != MAIN || (level == CLOSED && z_closes_page(app))) z = FL("Z: Back");
   else if (level == CLOSED && clock_app) // Z held: letting go toggles the clock
     z = FL("Z: Clock Start / Stop");
-  DrawFrame(nullptr, z);
+  DrawFrame(nullptr, z, level == MAIN ? FL("Y: Fav") : nullptr);
 
   // the shortcut of an entry behind it in ()
   constexpr int ROWS = 4;
@@ -838,6 +933,7 @@ FLASHMEM __attribute__((noinline)) static void DrawList(const AppBase *app) {
       }
     }
     gfxPrint(2, y + 1, line);
+    if (lv == MAIN && main_filter != F_FAVS && ((favorites >> id) & 1)) gfxIcon(116, y + 1, FAVORITE_ICON);
     if (i == c) graphics.invertRect(0, y, n > ROWS ? 124 : 128, 10);
   }
   if (n > ROWS) DrawScrollbar(first, n - ROWS);
@@ -956,6 +1052,46 @@ FLASHMEM __attribute__((noinline)) static void DrawJob() {
   }
 }
 
+// Before something that can't be taken back, or stops the module
+FLASHMEM __attribute__((noinline)) static void DrawAsk() {
+  static const char texts[][4][22] PROGMEM = {
+    { "Now: Normal", "New: Flipped 180", "Screen+controls+jacks", "Restarts the module." },
+    { "Now: Flipped 180", "New: Normal", "Screen+controls+jacks", "Restarts the module." },
+    { "Waits for the Teensy", "Loader on a computer.", "To leave it, turn the", "power off and on." },
+    { "Erases all settings", "and internal files.", "Presets on SD and", "calibration stay." },
+  };
+  const bool flipped = calibration_data.flipscreen() || calibration_data.flipcontrols(); // as toggle_flipmode()
+  const auto &text = texts[setup_item == M_FLIP ? flipped : setup_item == M_REFLASH ? 2 : 3];
+  char line[24];
+  snprintf(line, sizeof(line), FL("%s?"), entries[setup_item].name);
+  gfxPrint(1, 1, line);
+  DrawFrame(FL("B:Yes"), FL("Z: Cancel"));
+  for (int i = 0; i < 4; ++i) gfxPrint(1, 12 + i * 10, text[i]);
+}
+FLASHMEM __attribute__((noinline)) static void DrawAbout() {
+  gfxPrint(1, 1, FL("About"));
+  DrawFrame(FL("T4.1"), FL("Z: Back"));
+  // which way the screen and the controls are turned
+  gfxIcon(81, 1, calibration_data.flipscreen() ? DOWN_ICON : UP_ICON);
+  gfxIcon(90, 1, calibration_data.flipcontrols() ? LEFT_ICON : RIGHT_ICON);
+
+  static const uint8_t *const iconography[8] PROGMEM = {
+    PhzIcons::voltage, ZAP_ICON, PhzIcons::pigeons, PhzIcons::camels,
+    PhzIcons::legoFace, PhzIcons::tb3P0, PhzIcons::drLoFi, PhzIcons::umbrella,
+  };
+  // two others, five times a second
+  const uint32_t pick = (millis() / 192) * 2654435761u;
+  gfxIcon(0, 12, iconography[pick >> 29]);
+  gfxIcon(120, 12, iconography[(pick >> 26) & 7]);
+  gfxPrint(12, 12, Strings::RELEASE_NAME);
+  gfxIcon(0, 22, PhzIcons::full_book);
+  gfxPrint(10, 22, Strings::VERSION);
+  gfxIcon(0, 32, PhzIcons::runglBook);
+  gfxPrint(10, 32, Strings::BUILD_TAG);
+  gfxIcon(0, 42, PhzIcons::frontBack);
+  gfxPrint(10, 42, FL("github.com/djphazer"));
+}
+
 FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
   graphics.clearRect(0, 0, 128, 64);
   char line[24];
@@ -985,6 +1121,9 @@ FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
 #ifdef ENABLE_AUDIO_SWITCHER
   if (level == AUDIO) return audio::DrawPage(app);
 #endif
+
+  if (level == ASK) return DrawAsk();
+  if (level == ABOUT) return DrawAbout();
 
   if (level == BANK) {
     gfxPrint(1, 1, FL("Bank"));
@@ -1041,7 +1180,34 @@ FLASHMEM __attribute__((noinline)) static void Draw(const AppBase *app) {
 } // namespace zmenu
 
 bool AppBase::preset_menu_open() { return zmenu::is_open(); }
+static constexpr char FAVORITES_FILE[] PROGMEM = "MENUFAVS.CFG"; // .CFG: part of a backup
+FLASHMEM void AppBase::LoadFavorites() {
+  char text[zmenu::FAVORITES_SIZE];
+  const bool sd = SDcard_Ready && SD.exists(FAVORITES_FILE);
+  File file = sd ? SD.open(FAVORITES_FILE) : PhzConfig::myfs.open(FAVORITES_FILE);
+  if (!file) return;
+  const int size = file.read((uint8_t *)text, sizeof(text));
+  file.close();
+  zmenu::read_favorites(text, size);
+}
+// Once the menu was left, or something was opened from it
+FLASHMEM static void save_favorites() {
+  if (!zmenu::favorites_changed || zmenu::level == zmenu::MAIN || Backup::active()) return;
+  zmenu::favorites_changed = false;
+  char text[zmenu::FAVORITES_SIZE];
+  const int size = zmenu::write_favorites(text);
+  FS *fs = &PhzConfig::myfs;
+  if (SDcard_Ready) fs = &SD;
+  File file = fs->open(FAVORITES_FILE, FILE_WRITE_BEGIN);
+  bool ok = bool(file);
+  if (ok) {
+    ok = int(file.write((const uint8_t *)text, size)) == size && file.truncate(size);
+    file.close();
+  }
+  if (!ok) HS::PokePopup(HS::MESSAGE_POPUP, FL("File ERROR !!"));
+}
 void AppBase::BackFromAppMenu() { zmenu::back_to_menu(); }
+void AppBase::RequestSetup(SetupAction action) { zmenu::want_setup = action; }
 FLASHMEM void AppBase::OpenLoadList(PresetPart part, int slot) {
   zmenu::open_list(this, false);
   zmenu::mode = part;
@@ -1208,6 +1374,17 @@ FLASHMEM __attribute__((noinline)) static void follow_remote_backup() {
 
 void AppBase::DispatchLoop()
 {
+  save_favorites();
+#ifdef SETUP_IN_Z_MENU
+  if (zmenu::want_setup != SETUP_NONE) {
+    const SetupAction action = zmenu::want_setup;
+    zmenu::want_setup = SETUP_NONE;
+    RunSetup(action);
+    if (action == SETUP_USB_MODE || action == SETUP_CALIBRATED)
+      zmenu::back_from_setup(app_switcher.current_app());
+    return; // it may be another app now
+  }
+#endif
   follow_remote_backup();
   if (io_settings_menu.active())
     io_settings_menu.Update();

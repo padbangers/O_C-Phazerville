@@ -186,7 +186,7 @@ FLASHMEM __attribute__((noinline)) static void finish() {
   state_ = DONE;
   done_ms = millis();
 }
-FLASHMEM __attribute__((noinline)) static void restart() {
+FLASHMEM __attribute__((noinline)) void restart() {
   Serial.flush();
   delay(100);
   SCB_AIRCR = 0x05FA0004;

@@ -50,7 +50,10 @@ Only 2 applets are visible at a given time (although all are active). To swap vi
 
 | Action    | Gesture    |   Notes   |
 | --------- |:----------:|:---------:|
-| **Main menu** | Hold Z and turn an encoder. LEFT encoder filters (All, Apps, Presets, Audio, MIDI, Device Config, Backup), RIGHT encoder picks an entry, press it to open. | Z + X opens it on Presets, where A loads, B saves and X copies settings. |
+| **Main menu** | Hold Z and turn an encoder. LEFT encoder filters (All, Apps, Presets, Audio, MIDI, Device Config, Screen, Backup), RIGHT encoder picks an entry, press it to open. | Z + X opens it on Presets, where A loads, B saves and X copies settings. |
+| **Favorites** | In the main menu, press Y on an entry to mark it, press Y again to remove it | Marked entries have a heart. As long as there are some, they are also listed under Favs, to the LEFT of All, and the menu opens there. |
+| **Calibrate, USB Mode, Reflash, Reset, About** | Main menu, Device Config | On Teensy 4.1 these replace the app [Setup / About](Setup-About). Reflash and Reset ask first. |
+| **Flip Screen** | Main menu, Screen | Asks first, then turns the screen, the controls and the jacks by 180 degrees and restarts the module. |
 | **Applet Switcher** | Hold Z, turn RIGHT encoder to Applet Switcher and press. LEFT encoder picks a category (All, Arp/Chord, Clock, ...), RIGHT encoder the applet. B (or a press on RIGHT encoder) opens the slots: pick A/B/X/Y with RIGHT encoder, press B to load or Z to cancel. | Nothing is loaded before you confirm. Press Y to read what the applet does, press it again for a preview of its screen, and again for its inputs and outputs. The same pages are available for saved applets under Load Preset. |
 | **Leave the Z menu** | Hold Z while the menu is open | Closes it from any page, without loading or saving anything. A short press on Z goes back one step. |
 | **Audio Rack** | Hold Z, turn RIGHT encoder to Audio Rack and press, or press X+Y | Opens the audio applets; Z goes back to the menu. |

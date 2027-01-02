@@ -29,6 +29,23 @@ extern "C" void _reboot_Teensyduino_();
 void BootMenu(const bool show);
 using namespace OC;
 
+FLASHMEM static void Reflash() {
+  uint32_t start = millis();
+  while(millis() < start + SETTINGS_SAVE_TIMEOUT_MS) {
+    GRAPHICS_BEGIN_FRAME(true);
+    gfxPos(5, 10);
+    graphics.print("Flash Upgrade Mode");
+    gfxPos(5, 19);
+    graphics.print("(use Teensy Loader)");
+    GRAPHICS_END_FRAME();
+  }
+
+  // special teensy_reboot command
+  _reboot_Teensyduino_();
+}
+
+// With SETUP_IN_Z_MENU this app only runs the calibration, the rest is in the
+// Z menu
 OC_APP_CLASS(AppSettings, TWOCCS("SE"), "Setup/About", "Settings"),
   public HSApplication {
 public:
@@ -301,6 +318,7 @@ public:
         DrawCalibration();
         return;
       }
+#ifndef SETUP_IN_Z_MENU
 
       gfxHeader("Setup/About");
       gfxIcon(80, 0, OC::calibration_data.flipscreen() ? DOWN_ICON : UP_ICON);
@@ -334,6 +352,7 @@ public:
 #else
       gfxPrint(0, 55, reflash ? "[Reflash]" : "[CALIBRATE]   [RESET]");
 #endif
+#endif // SETUP_IN_Z_MENU
   }
 
   void DrawCalibration() const {
@@ -460,6 +479,7 @@ public:
 
     void HandleUiEvent(const UI::Event &event) {
       if (!calibration_mode) {
+#ifndef SETUP_IN_Z_MENU
         if (event.control == OC::CONTROL_ENCODER_L) {
           reflash = (event.value > 0);
         }
@@ -487,6 +507,7 @@ public:
           display::SetFlipMode(OC::calibration_data.flipscreen());
           cal_save_q = true;
         }
+#endif
 
         return;
       }
@@ -585,6 +606,9 @@ public:
 
         OC::ui.set_screensaver_timeout(OC::calibration_data.screensaver_timeout);
         calibration_mode = false;
+#ifdef SETUP_IN_Z_MENU
+        AppBase::RequestSetup(SETUP_CALIBRATED); // back to where it was started
+#endif
       }
     }
     void StartCalibration() {
@@ -613,21 +637,6 @@ public:
         calibration_complete = false;
         calibration_mode = true;
     }
-    void Reflash() {
-      uint32_t start = millis();
-      while(millis() < start + SETTINGS_SAVE_TIMEOUT_MS) {
-        GRAPHICS_BEGIN_FRAME(true);
-        gfxPos(5, 10);
-        graphics.print("Flash Upgrade Mode");
-        gfxPos(5, 19);
-        graphics.print("(use Teensy Loader)");
-        GRAPHICS_END_FRAME();
-      }
-
-      // special teensy_reboot command
-      _reboot_Teensyduino_();
-    }
-
     void FactoryReset() {
       OC::app_switcher.Init(true);
     }

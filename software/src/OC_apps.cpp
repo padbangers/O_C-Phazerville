@@ -55,6 +55,7 @@
 #include "src/drivers/EEPROMStorage.h"
 #include "PhzConfig.h"
 #include "VBiasManager.h"
+#include "OC_backup.h"
 #include "HSClockManager.h"
 
 #ifndef NO_HEMISPHERE
@@ -429,6 +430,15 @@ FLASHMEM void RestoreGlobalSettingsFromConfig(uint8_t scala_loaded_mask) {
   }
 }
 
+// The first is Setup/About. With its entries in the Z menu it only runs the
+// calibration and is not listed
+static_assert(decltype(app_container)::GetAppIDAtIndex<0>() == AppSettings::kAppId, "Setup/About has to be the first app");
+#ifdef SETUP_IN_Z_MENU
+static constexpr size_t FIRST_LISTED_APP = 1;
+#else
+static constexpr size_t FIRST_LISTED_APP = 0;
+#endif
+
 FLASHMEM size_t ResolveAppIndexByID(uint16_t app_id) {
   size_t idx = app_container.IndexOfAppByID(app_id);
   if (idx >= app_container.num_apps())
@@ -445,7 +455,7 @@ FLASHMEM void AppSwitcher::set_current_app(size_t index) {
   #endif
 }
 
-FLASHMEM bool AppSwitcher::Init(bool reset_settings) {
+FLASHMEM bool AppSwitcher::Init(bool reset_settings, bool confirmed) {
 
   APPS_SERIAL_PRINTLN("Init");
   app_container.for_each([](RuntimeSlot app) {
@@ -489,7 +499,7 @@ FLASHMEM bool AppSwitcher::Init(bool reset_settings) {
   }
 
   if (reset_settings || !global_settings.valid) {
-    if (ui.ConfirmReset()) {
+    if (confirmed || ui.ConfirmReset()) {
       APPS_SERIAL_PRINTLN("Erase EEPROM ...");
       EEPtr d = EEPROM_GLOBALSETTINGS_START;
       size_t len = EEPROMStorage::LENGTH - EEPROM_GLOBALSETTINGS_START;
@@ -554,6 +564,7 @@ FLASHMEM bool AppSwitcher::Init(bool reset_settings) {
     APPS_SERIAL_PRINTLN("App id %02x not found, using default!", global_settings.current_app_id);
     current_app_index = DEFAULT_APP_INDEX;
   }
+  if (current_app_index < FIRST_LISTED_APP) current_app_index = DEFAULT_APP_INDEX; // saved by an older version
 
   APPS_SERIAL_PRINTLN("Encoder acceleration: %s", global_settings.encoders_enable_acceleration ? "enabled" : "disabled");
   ui.encoders_enable_acceleration(global_settings.encoders_enable_acceleration);
@@ -585,8 +596,8 @@ bool Ui::AppSettings(bool drawmenu) {
 
   // --- state change: entering App Menu
   if (!opened) {
-    cursor.Init(0, app_container.num_apps() - 1);
-    cursor.Scroll(app_container.IndexOfAppByID(global_settings.current_app_id));
+    cursor.Init(0, app_container.num_apps() - 1 - FIRST_LISTED_APP);
+    cursor.Scroll(int(app_container.IndexOfAppByID(global_settings.current_app_id)) - int(FIRST_LISTED_APP));
     opened = true;
   }
 
@@ -601,8 +612,9 @@ bool Ui::AppSettings(bool drawmenu) {
     item.y = (64 - (5 * menu::kMenuLineH)) / 2;
 
     for (int current = max(cursor.first_visible(), 0);
-         current <= cursor.last_visible() && current < (int)app_container.num_apps();
+         current <= cursor.last_visible() && current < int(app_container.num_apps() - FIRST_LISTED_APP);
          ++current, item.y += menu::kMenuLineH) {
+      const RuntimeSlot &app = app_container[current + FIRST_LISTED_APP];
       item.selected = current == cursor.cursor_pos();
       item.SetPrintPos();
       graphics.movePrintPos(weegfx::Graphics::kFixedFontW, 0);
@@ -610,8 +622,8 @@ bool Ui::AppSettings(bool drawmenu) {
       // if (your_mom_is_boring)
       //   graphics.print(app_container[current]->boring_name());
       // else
-      graphics.print(app_container[current].name());
-      if (global_settings.current_app_id == app_container[current].id())
+      graphics.print(app.name());
+      if (global_settings.current_app_id == app.id())
         graphics.drawBitmap8(0, item.y + 1, 8, ZAP_ICON);
 
       item.DrawCustom();
@@ -686,7 +698,7 @@ bool Ui::AppSettings(bool drawmenu) {
   delay(1);
 
   if (change_app) {
-    app_switcher.set_current_app(cursor.cursor_pos());
+    app_switcher.set_current_app(cursor.cursor_pos() + FIRST_LISTED_APP);
     FreqMeasure.end();
     OC::DigitalInputs::reInit();
     if (save) {
@@ -755,10 +767,74 @@ bool Ui::ConfirmReset() {
   return confirm;
 }
 
+static uint16_t calibration_from = DEFAULT_APP_ID; // the app to go back to
+
 FLASHMEM
 void start_calibration() {
   OC::calibration_data.set_calstart();
+  const uint16_t id = app_switcher.current_slot().id();
+  if (id != AppSettings::kAppId) calibration_from = id;
   OC::app_switcher.set_current_app(0);
 }
+
+#ifdef SETUP_IN_Z_MENU
+} // namespace OC
+#ifdef MULTIBOOT
+void BootMenu(const bool show);
+#endif
+void watchdog_feed_during(void (*op)()); // Main.cpp
+namespace OC {
+extern CalibrationStorage calibration_storage;
+
+FLASHMEM static void draw_restarting() {
+  for (int i = 0; i < 2; ++i) {
+    GRAPHICS_BEGIN_FRAME(true);
+    graphics.setPrintPos(25, 28);
+    graphics.print(FL("Restarting..."));
+    GRAPHICS_END_FRAME();
+  }
+}
+
+// Called from the main loop, never while an event is handled
+FLASHMEM void RunSetup(AppBase::SetupAction action) {
+  // as when the App Menu opens: the app saves what it keeps
+  app_switcher.current_app()->DispatchAppEvent(APP_EVENT_SUSPEND);
+  CORE::app_isr_enabled = false;
+  delay(1);
+
+  switch (action) {
+    case AppBase::SETUP_FLIP: // pins and converters take it over at power-on
+      calibration_data.toggle_flipmode();
+      calibration_storage.Save(calibration_data);
+      draw_restarting();
+      Backup::restart();
+      break;
+    case AppBase::SETUP_RESET:
+      draw_restarting();
+      // formatting the flash can take longer than the watchdog allows
+      watchdog_feed_during([] { app_switcher.Init(true, true); });
+      Backup::restart();
+      break;
+    case AppBase::SETUP_REFLASH: Reflash(); break;
+#ifdef MULTIBOOT
+    case AppBase::SETUP_USB_MODE: BootMenu(true); break; // comes back if nothing changes
+#endif
+    case AppBase::SETUP_CALIBRATE:
+      start_calibration();
+      break;
+    case AppBase::SETUP_CALIBRATED:
+      app_switcher.set_current_app(app_container.IndexOfAppByID(calibration_from));
+      ui.encoders_enable_acceleration(global_settings.encoders_enable_acceleration);
+      break;
+    default: break;
+  }
+  FreqMeasure.end();
+  DigitalInputs::reInit();
+  ui.DropEvents();
+
+  app_switcher.current_app()->DispatchAppEvent(APP_EVENT_RESUME);
+  CORE::app_isr_enabled = true;
+}
+#endif // SETUP_IN_Z_MENU
 
 }; // namespace OC

@@ -45,6 +45,7 @@ int file_count();       // 0 = not known
 const char *message();  // file name, or why it failed
 
 void Poll();
+void restart(); // the module
 
 // While no transfer runs, everything received goes through here. True: it was
 // part of a call by the computer, a line that starts with @, and is used up.
